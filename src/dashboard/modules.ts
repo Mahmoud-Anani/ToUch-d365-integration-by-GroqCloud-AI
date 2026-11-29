@@ -17,7 +17,7 @@ export interface DashboardModule {
   keyFields: string[];
   /** Fields checked for exact matches from a scanned barcode or QR code. */
   scanFields?: string[];
-  /** Field used for the free-text module search. */
+  /** Record identifier field used for the free-text module search. */
   searchField?: string;
   /** Stable default sort applied to record browsing. */
   orderBy?: string;
@@ -42,7 +42,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['CustomerAccount', 'OrganizationName', 'CustomerGroupId', 'SalesCurrencyCode', 'OnHoldStatus', 'dataAreaId'],
     keyFields: ['CustomerAccount', 'dataAreaId'],
     scanFields: ['CustomerAccount'],
-    searchField: 'OrganizationName',
+    searchField: 'CustomerAccount',
     orderBy: 'CustomerAccount',
     featured: true,
   },
@@ -58,7 +58,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['CustomerGroupId', 'Description', 'PaymentTermId', 'TaxGroupId', 'dataAreaId'],
     keyFields: ['CustomerGroupId', 'dataAreaId'],
     scanFields: ['CustomerGroupId'],
-    searchField: 'Description',
+    searchField: 'CustomerGroupId',
     orderBy: 'CustomerGroupId',
   },
   {
@@ -73,7 +73,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['VendorAccountNumber', 'VendorOrganizationName', 'VendorGroupId', 'CurrencyCode', 'dataAreaId'],
     keyFields: ['VendorAccountNumber', 'dataAreaId'],
     scanFields: ['VendorAccountNumber'],
-    searchField: 'VendorOrganizationName',
+    searchField: 'VendorAccountNumber',
     orderBy: 'VendorAccountNumber',
     featured: true,
   },
@@ -89,7 +89,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['VendorGroupId', 'Description', 'DefaultPaymentTermName', 'DefaultTaxGroupCode', 'dataAreaId'],
     keyFields: ['VendorGroupId', 'dataAreaId'],
     scanFields: ['VendorGroupId'],
-    searchField: 'Description',
+    searchField: 'VendorGroupId',
     orderBy: 'VendorGroupId',
   },
   {
@@ -104,7 +104,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['ItemNumber', 'ProductNumber', 'ProductSearchName', 'ProductType', 'SalesPrice', 'UnitCost', 'dataAreaId'],
     keyFields: ['ItemNumber', 'dataAreaId'],
     scanFields: ['ItemNumber', 'ProductNumber'],
-    searchField: 'ProductSearchName',
+    searchField: 'ItemNumber',
     orderBy: 'ItemNumber',
     featured: true,
   },
@@ -120,7 +120,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['JournalBatchNumber', 'JournalName', 'Description', 'IsPosted', 'dataAreaId'],
     keyFields: ['JournalBatchNumber', 'dataAreaId'],
     scanFields: ['JournalBatchNumber'],
-    searchField: 'JournalName',
+    searchField: 'JournalBatchNumber',
     orderBy: 'JournalBatchNumber',
   },
   {
@@ -135,7 +135,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['JournalBatchNumber', 'JournalName', 'Description', 'IsPosted', 'JournalTotalDebit', 'JournalTotalCredit', 'AccountingCurrency', 'dataAreaId'],
     keyFields: ['JournalBatchNumber', 'dataAreaId'],
     scanFields: ['JournalBatchNumber'],
-    searchField: 'JournalName',
+    searchField: 'JournalBatchNumber',
     orderBy: 'JournalBatchNumber',
     featured: true,
   },
@@ -151,7 +151,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['JournalBatchNumber', 'JournalNameId', 'Description', 'IsPosted', 'ApprovedBy', 'dataAreaId'],
     keyFields: ['JournalBatchNumber', 'dataAreaId'],
     scanFields: ['JournalBatchNumber'],
-    searchField: 'Description',
+    searchField: 'JournalBatchNumber',
     orderBy: 'JournalBatchNumber',
   },
   {
@@ -166,7 +166,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['FreeTextNumber', 'InvoiceIdentifier', 'CustomerAccount', 'InvoiceName', 'InvoiceDate', 'IsPosted', 'dataAreaId'],
     keyFields: ['InvoiceIdentifier', 'dataAreaId'],
     scanFields: ['InvoiceIdentifier', 'FreeTextNumber'],
-    searchField: 'InvoiceName',
+    searchField: 'InvoiceIdentifier',
     orderBy: 'InvoiceIdentifier desc',
     featured: true,
   },
@@ -227,7 +227,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['MainAccountId', 'ChartOfAccounts', 'MainAccountType', 'AccountCategoryDescription', 'DefaultCurrency', 'IsSuspended'],
     keyFields: ['MainAccountId', 'ChartOfAccounts'],
     scanFields: ['MainAccountId'],
-    searchField: 'AccountCategoryDescription',
+    searchField: 'MainAccountId',
     orderBy: 'MainAccountId',
   },
   {
@@ -242,7 +242,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['FinancialDimension', 'LegalEntityId', 'DimensionValue', 'Description', 'IsSuspended'],
     keyFields: ['FinancialDimension', 'LegalEntityId', 'DimensionValue'],
     scanFields: ['DimensionValue'],
-    searchField: 'Description',
+    searchField: 'DimensionValue',
     orderBy: 'FinancialDimension',
   },
   {
@@ -257,7 +257,7 @@ export const DASHBOARD_MODULES: readonly DashboardModule[] = [
     fields: ['UserID', 'UserName', 'PersonName', 'Alias', 'Company', 'Language'],
     keyFields: ['UserID'],
     scanFields: ['UserID'],
-    searchField: 'UserName',
+    searchField: 'UserID',
     orderBy: 'UserID',
     featured: true,
   },

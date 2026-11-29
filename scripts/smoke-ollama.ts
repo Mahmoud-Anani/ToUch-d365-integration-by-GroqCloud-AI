@@ -1,9 +1,10 @@
 /**
  * Local Ollama smoke test. Run with: npm run smoke:ollama
+ * Pass a registered model name to check another profile: npm run smoke:ollama -- d365-phi
  * Checks daemon connectivity, model registration and a short chat completion.
  */
 const baseUrl = (process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const model = process.env.OLLAMA_MODEL ?? 'd365-local';
+const model = process.argv[2] ?? process.env.OLLAMA_MODEL ?? 'd365-local';
 const timeoutMs = Number(process.env.OLLAMA_TIMEOUT ?? 120_000);
 
 async function main(): Promise<void> {

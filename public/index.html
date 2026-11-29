@@ -278,6 +278,15 @@
           </div>
           <div class="topbar-actions">
             <span class="topbar-user" id="topbar-user" hidden></span>
+            <label class="sr-only" for="model-select" data-i18n="model_selector_label">AI model</label>
+            <select
+              class="model-select"
+              id="model-select"
+              aria-label="AI model"
+              data-i18n-aria="model_selector_label"
+            >
+              <option value="">AI assistant</option>
+            </select>
             <button
               class="chip-btn"
               id="lang-toggle"
@@ -431,10 +440,36 @@
               <div class="analysis-grid" id="analysis-grid" aria-live="polite"></div>
             </section>
 
-            <section class="dashboard-section" aria-labelledby="modules-title">
+            <section class="dashboard-section" aria-labelledby="leakage-title">
               <div class="section-heading">
                 <div class="section-heading-copy">
                   <span class="section-index" aria-hidden="true">02</span>
+                  <div>
+                    <h2 id="leakage-title" data-i18n="leakage_title">Financial Leakage Detector</h2>
+                    <p data-i18n="leakage_hint">Deterministic, read-only detection of margin, cost, and inventory leakage signals from D365 data.</p>
+                  </div>
+                </div>
+                <span class="section-note" id="leakage-status"></span>
+              </div>
+
+              <form class="leakage-filters" id="leakage-filters">
+                <label><span data-i18n="leakage_from">From</span><input type="date" id="leakage-date-from" name="dateFrom" /></label>
+                <label><span data-i18n="leakage_to">To</span><input type="date" id="leakage-date-to" name="dateTo" /></label>
+                <label><span data-i18n="leakage_compare_from">Compare from</span><input type="date" id="leakage-compare-from" name="compareDateFrom" /></label>
+                <label><span data-i18n="leakage_compare_to">Compare to</span><input type="date" id="leakage-compare-to" name="compareDateTo" /></label>
+                <label><span data-i18n="leakage_company">Company</span><input type="text" id="leakage-company" name="company" maxlength="32" autocomplete="off" /></label>
+                <button class="chip-btn" type="submit" id="leakage-apply" data-i18n="leakage_apply">Apply</button>
+                <button class="chip-btn" type="button" id="leakage-reset" data-i18n="leakage_reset">Reset</button>
+              </form>
+
+              <div class="kpi-grid" id="leakage-kpi-grid" aria-live="polite"></div>
+              <div class="leakage-sections" id="leakage-sections" aria-live="polite"></div>
+            </section>
+
+            <section class="dashboard-section" aria-labelledby="modules-title">
+              <div class="section-heading">
+                <div class="section-heading-copy">
+                  <span class="section-index" aria-hidden="true">03</span>
                   <div>
                     <h2 id="modules-title" data-i18n="modules_title">
                       System modules
@@ -496,13 +531,9 @@
                     id="module-search-input"
                     type="search"
                     maxlength="2048"
-                    maxlength="120"
                     data-i18n-placeholder="module_search_placeholder"
-                    placeholder="Search one or more values (comma or line separated)…"
+                    placeholder="Search by record ID (comma or line separated)…"
                   />
-                  <button class="secondary-btn" id="module-search-btn" type="submit" data-i18n="search">
-                    Search
-                  </button>
                   <button class="text-btn" id="module-search-clear" type="button" data-i18n="clear">
                     Clear
                   </button>
@@ -604,6 +635,7 @@
               <label class="sr-only" for="message-input" data-i18n="message_label"
                 >Message</label
               >
+              <div class="image-previews" id="image-previews" hidden></div>
               <textarea
                 id="message-input"
                 name="message"
@@ -613,6 +645,37 @@
                 data-i18n-placeholder="composer_placeholder"
               ></textarea>
               <div class="composer-bar">
+                <input
+                  type="file"
+                  id="image-input"
+                  accept="image/png,image/jpeg,image/webp,image/gif,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
+                  multiple
+                  hidden
+                />
+                <button
+                  class="attach-btn"
+                  id="attach-btn"
+                  type="button"
+                  aria-label="Attach images or Excel files"
+                  title="Attach images or Excel files"
+                  data-i18n-aria="attach_image"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="19"
+                    height="19"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <path d="m21 15-5-5L5 21"></path>
+                  </svg>
+                </button>
                 <span class="composer-hint" data-i18n="composer_hint"
                   >Enter to send · Shift+Enter for a new line</span
                 >

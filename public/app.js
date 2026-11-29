@@ -3,6 +3,7 @@
 
   const LS_LANG = 'd365.lang';
   const LS_THEME = 'd365.theme';
+  const LS_MODEL = 'd365.model';
   sessionStorage.removeItem('d365.apiKey');
 
   const I18N = {
@@ -34,6 +35,12 @@
       read_only_badge: 'READ ONLY',
       erp_source: 'ERP source',
       ai_assistant: 'AI assistant',
+      model_selector_label: 'AI model',
+      model_text_only: 'This model is text-only. Image attachments are disabled.',
+      model_text_only_badge: 'Text only',
+      model_not_available: 'The selected model is not available on this device.',
+      model_unavailable_badge: 'Unavailable',
+      model_switch_failed: 'Could not load the available models.',
       business_catalog: 'Business catalog',
       status_checking: 'Checking…',
       status_configured: 'Configured',
@@ -49,6 +56,15 @@
       message_label: 'Message',
       composer_placeholder: 'Ask about customers, inventory, purchase orders…',
       composer_hint: 'Enter to send · Shift+Enter for a new line',
+      attach_image: 'Attach images or Excel files',
+      image_remove: 'Remove attachment',
+      image_unsupported: 'Only PNG, JPEG, WebP, GIF and Excel .xlsx/.xlsm files are supported.',
+      image_too_large: 'Images must be at most 2 MB; Excel files at most 4 MB.',
+      image_limit: 'You can attach at most 3 images per message.',
+      excel_limit: 'You can attach at most 2 Excel files per message.',
+      attachment_limit: 'You can attach at most 5 files per message.',
+      excel_attachment: 'Spreadsheet',
+      excel_truncated: 'First rows only',
       stop: 'Stop',
       send: 'Send message',
       disclaimer: 'Touch Business Intelligence · Read-only access. Verify important business figures before acting on them.',
@@ -173,7 +189,7 @@
       module_records_unknown: 'Records',
       module_browse: 'Browse',
       module_search_label: 'Search records',
-      module_search_placeholder: 'Search one or more values (comma or line separated)…',
+      module_search_placeholder: 'Search by record ID (comma or line separated)…',
       search: 'Search',
       clear: 'Clear',
       previous: 'Previous',
@@ -224,6 +240,12 @@
       read_only_badge: 'للقراءة فقط',
       erp_source: 'مصدر ERP',
       ai_assistant: 'المساعد الذكي',
+      model_selector_label: 'نموذج الذكاء الاصطناعي',
+      model_text_only: 'هذا النموذج يعمل بالنصوص فقط، لذا تم تعطيل إرفاق الصور.',
+      model_text_only_badge: 'نصوص فقط',
+      model_not_available: 'النموذج المحدد غير متاح على هذا الجهاز.',
+      model_unavailable_badge: 'غير متاح',
+      model_switch_failed: 'تعذر تحميل النماذج المتاحة.',
       business_catalog: 'فهرس الأعمال',
       status_checking: 'جارٍ التحقق…',
       status_configured: 'تم الإعداد',
@@ -239,6 +261,15 @@
       message_label: 'الرسالة',
       composer_placeholder: 'اسأل عن العملاء، المخزون، أوامر الشراء…',
       composer_hint: 'Enter للإرسال · Shift+Enter لسطر جديد',
+      attach_image: 'إرفاق صور أو ملفات Excel',
+      image_remove: 'إزالة المرفق',
+      image_unsupported: 'الملفات المدعومة هي PNG و JPEG و WebP و GIF وملفات Excel بصيغة xlsx/xlsm فقط.',
+      image_too_large: 'يجب ألا تتجاوز الصورة 2 ميجابايت وملف Excel 4 ميجابايت.',
+      image_limit: 'يمكنك إرفاق 3 صور كحد أقصى في الرسالة.',
+      excel_limit: 'يمكنك إرفاق ملفي Excel كحد أقصى في الرسالة.',
+      attachment_limit: 'يمكنك إرفاق 5 ملفات كحد أقصى في الرسالة.',
+      excel_attachment: 'جدول بيانات',
+      excel_truncated: 'الصفوف الأولى فقط',
       stop: 'إيقاف',
       send: 'إرسال الرسالة',
       disclaimer: 'ذكاء أعمال Touch · وصول للقراءة فقط. تحقق من الأرقام المهمة قبل اتخاذ أي إجراء.',
@@ -363,7 +394,7 @@
       module_records_unknown: 'السجلات',
       module_browse: 'استعراض',
       module_search_label: 'البحث في السجلات',
-      module_search_placeholder: 'ابحث بقيمة واحدة أو أكثر (مفصولة بفاصلة أو سطر)…',
+      module_search_placeholder: 'ابحث بمعرّف السجل (مفصولة بفاصلة أو سطر)…',
       search: 'بحث',
       clear: 'مسح',
       previous: 'السابق',
@@ -416,16 +447,29 @@
     current: null,
     sending: false,
     abort: null,
+    pendingAttachments: [],
     statusSteps: [],
     health: null,
+    aiModels: [],
+    aiModel: null,
+    aiModelEntry: null,
     dashboard: {
       overview: null,
       analysis: null,
       modules: null,
+      financialLeakage: null,
+      financialLeakageError: null,
       loading: false,
       loaded: false,
       error: null,
       refreshedAt: null,
+    },
+    leakageFilters: {
+      dateFrom: '',
+      dateTo: '',
+      compareDateFrom: '',
+      compareDateTo: '',
+      company: '',
     },
     activeModule: null,
     records: {
@@ -450,6 +494,9 @@
   };
 
   const $ = (id) => document.getElementById(id);
+
+  let moduleSearchTimer = null;
+  let moduleRecordsRequestId = 0;
 
   const dom = {
     html: document.documentElement,
@@ -486,10 +533,22 @@
     dashboardScan: $('dashboard-scan'),
     dashboardConnectPhone: $('dashboard-connect-phone'),
     dashboardGoChat: $('dashboard-go-chat'),
+    leakageStatus: $('leakage-status'),
+    leakageFilters: $('leakage-filters'),
+    leakageDateFrom: $('leakage-date-from'),
+    leakageDateTo: $('leakage-date-to'),
+    leakageCompareFrom: $('leakage-compare-from'),
+    leakageCompareTo: $('leakage-compare-to'),
+    leakageCompany: $('leakage-company'),
+    leakageApply: $('leakage-apply'),
+    leakageReset: $('leakage-reset'),
+    leakageKpiGrid: $('leakage-kpi-grid'),
+    leakageSections: $('leakage-sections'),
     erpStatus: $('erp-status'),
     erpStatusDot: $('erp-status-dot'),
     aiStatus: $('ai-status'),
     aiStatusDot: $('ai-status-dot'),
+    modelSelect: $('model-select'),
     catalogStatus: $('catalog-status'),
     catalogStatusDot: $('catalog-status-dot'),
     kpiGrid: $('kpi-grid'),
@@ -506,7 +565,6 @@
     moduleBrowserCount: $('module-browser-count'),
     moduleSearch: $('module-search'),
     moduleSearchInput: $('module-search-input'),
-    moduleSearchBtn: $('module-search-btn'),
     moduleSearchClear: $('module-search-clear'),
     moduleTableWrap: $('module-table-wrap'),
     modulePrev: $('module-prev'),
@@ -522,6 +580,9 @@
     statusSteps: $('status-steps'),
     composer: $('composer'),
     input: $('message-input'),
+    imageInput: $('image-input'),
+    attach: $('attach-btn'),
+    imagePreviews: $('image-previews'),
     send: $('send-btn'),
     stop: $('stop-btn'),
     charCount: $('char-count'),
@@ -899,9 +960,11 @@
     const next = ['chat', 'module'].includes(view) ? view : 'dashboard';
     const settings = options || {};
     if (next !== 'module' && state.activeModule) {
+      cancelModuleSearchTimer();
       state.activeModule = null;
       state.records = { loading: false, error: null, search: '', top: 25, skip: 0, data: null };
       dom.moduleBrowser.hidden = true;
+      dom.moduleSearchInput.value = '';
       if (window.location.pathname.startsWith('/modules/')) window.history.replaceState({}, '', '/');
     }
     state.view = next;
@@ -1004,6 +1067,7 @@
     renderKpis();
     renderDecision();
     renderAnalysis();
+    renderFinancialLeakage();
     renderModules();
     if (state.activeModule) renderModuleBrowser();
   }
@@ -1013,6 +1077,137 @@
     note.className = `dashboard-empty${isError ? ' error' : ''}`;
     note.textContent = message;
     return note;
+  }
+
+  function formatMoneyValue(mv) {
+    if (!mv || mv.amount === null || mv.amount === undefined) return t('kpi_unavailable');
+    const amount = Number(mv.amount);
+    const formatted = Number.isFinite(amount) ? amount.toLocaleString(state.lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 2 }) : String(mv.amount);
+    const currency = mv.currency ? ` ${mv.currency}` : '';
+    const suffix = mv.state === 'estimated' ? ` (${t('leakage_estimated')})` : '';
+    return `${formatted}${currency}${suffix}`;
+  }
+
+  function leakageSeverityClass(severity) {
+    const s = String(severity || '').toLowerCase();
+    if (s === 'critical') return 'severity-critical';
+    if (s === 'high') return 'severity-high';
+    if (s === 'medium') return 'severity-medium';
+    return 'severity-low';
+  }
+
+  function renderFinancialLeakage() {
+    if (!dom.leakageKpiGrid || !dom.leakageSections) return;
+    const data = state.dashboard.financialLeakage;
+    const err = state.dashboard.financialLeakageError;
+    dom.leakageKpiGrid.replaceChildren();
+    dom.leakageSections.replaceChildren();
+    if (dom.leakageStatus) dom.leakageStatus.textContent = data ? t('dashboard_updated', { when: formatTimestamp(data.generatedAt) }) : '';
+
+    if (!data) {
+      dom.leakageKpiGrid.append(dashboardNote(err || t('dashboard_loading'), Boolean(err)));
+      return;
+    }
+
+    const k = data.kpis || {};
+    const cards = [
+      { label: t('leakage_kpi_exposure'), value: formatMoneyValue(k.totalIdentifiedExposure), meta: t('leakage_kpi_exposure_meta') },
+      { label: t('leakage_kpi_issues'), value: numberFormat(k.issueCount ?? 0), meta: t('leakage_kpi_issues_meta') },
+      { label: t('leakage_kpi_high_risk'), value: numberFormat(k.highRiskIssueCount ?? 0), meta: t('leakage_kpi_high_risk_meta') },
+      { label: t('leakage_kpi_margin'), value: numberFormat(k.decliningMarginProducts ?? 0), meta: t('leakage_kpi_margin_meta') },
+      { label: t('leakage_kpi_purchase'), value: numberFormat(k.unusualPurchaseCostIncreases ?? 0), meta: t('leakage_kpi_purchase_meta') },
+      { label: t('leakage_kpi_customers'), value: numberFormat(k.lowProfitCustomers ?? 0), meta: t('leakage_kpi_customers_meta') },
+      { label: t('leakage_kpi_production'), value: numberFormat(k.productionCostOverruns ?? 0), meta: t('leakage_kpi_production_meta') },
+      { label: t('leakage_kpi_inventory'), value: numberFormat(k.inefficientInventoryItems ?? 0), meta: t('leakage_kpi_inventory_meta') },
+    ];
+    for (const c of cards) {
+      const card = document.createElement('article');
+      card.className = 'kpi-card';
+      const label = document.createElement('span'); label.className = 'kpi-label'; label.textContent = c.label;
+      const value = document.createElement('strong'); value.className = 'kpi-value'; value.textContent = c.value;
+      const meta = document.createElement('span'); meta.className = 'kpi-meta'; meta.textContent = c.meta;
+      card.append(label, value, meta);
+      dom.leakageKpiGrid.append(card);
+    }
+
+    const sections = data.sections ? Object.values(data.sections) : [];
+    for (const section of sections) {
+      const card = document.createElement('article');
+      card.className = 'analysis-card leakage-card';
+      const head = document.createElement('div'); head.className = 'analysis-card-head';
+      const h = document.createElement('h3'); h.textContent = section.title || section.id;
+      const badge = document.createElement('span'); badge.className = `status-badge status-${section.status || 'ok'}`; badge.textContent = section.status || 'ok';
+      head.append(h, badge);
+      card.append(head);
+
+      const summary = document.createElement('p');
+      summary.className = 'analysis-foot';
+      summary.textContent = `${t('leakage_issues')}: ${numberFormat(section.summary?.issueCount ?? 0)} · ${t('leakage_high_risk')}: ${numberFormat(section.summary?.highRiskCount ?? 0)} · ${t('leakage_exposure')}: ${formatMoneyValue(section.summary?.totalExposure)}`;
+      card.append(summary);
+
+      if (Array.isArray(section.limitations) && section.limitations.length) {
+        const lim = document.createElement('p'); lim.className = 'leakage-limitations';
+        lim.textContent = section.limitations.join(' ');
+        card.append(lim);
+      }
+
+      const issues = Array.isArray(section.issues) ? section.issues.slice(0, 10) : [];
+      if (issues.length) {
+        const wrap = document.createElement('div'); wrap.className = 'data-table-wrap';
+        const table = document.createElement('table'); table.className = 'data-table';
+        const thead = document.createElement('thead'); const hr = document.createElement('tr');
+        [t('leakage_col_affected'), t('leakage_col_current'), t('leakage_col_prev'), t('leakage_col_impact'), t('leakage_col_variance'), t('leakage_col_severity')].forEach((txt) => { const th = document.createElement('th'); th.textContent = txt; hr.append(th); });
+        thead.append(hr); table.append(thead);
+        const tbody = document.createElement('tbody');
+        for (const issue of issues) {
+          const tr = document.createElement('tr');
+          const affected = `${issue.affected?.id ?? ''}${issue.affected?.name ? ` — ${issue.affected.name}` : ''}`;
+          const vals = [affected, issue.currentValue ?? '—', issue.previousOrBenchmarkValue ?? '—', formatMoneyValue(issue.financialImpact), issue.percentageVariance === null || issue.percentageVariance === undefined ? '—' : `${issue.percentageVariance}%`, issue.severity ?? '—'];
+          vals.forEach((v, idx) => {
+            const td = document.createElement('td');
+            if (idx === 5) { const span = document.createElement('span'); span.className = `severity-badge ${leakageSeverityClass(issue.severity)}`; span.textContent = String(v); td.append(span); }
+            else td.textContent = String(v ?? '—');
+            tr.append(td);
+          });
+          tr.title = issue.explanation || '';
+          tr.addEventListener('click', () => openLeakageIssue(issue));
+          tbody.append(tr);
+        }
+        table.append(tbody); wrap.append(table); card.append(wrap);
+      } else {
+        card.append(dashboardNote(section.available ? t('leakage_no_issues') : t('leakage_unavailable'), false));
+      }
+
+      dom.leakageSections.append(card);
+    }
+  }
+
+  function openLeakageIssue(issue) {
+    const body = document.createElement('div');
+    const lines = [
+      [t('leakage_col_category'), issue.category],
+      [t('leakage_col_affected'), `${issue.affected?.type || ''}: ${issue.affected?.id || ''}${issue.affected?.name ? ` (${issue.affected.name})` : ''}`],
+      [t('leakage_col_current'), issue.currentValue],
+      [t('leakage_col_prev'), issue.previousOrBenchmarkValue],
+      [t('leakage_col_impact'), formatMoneyValue(issue.financialImpact)],
+      [t('leakage_col_variance'), issue.percentageVariance],
+      [t('leakage_col_severity'), issue.severity],
+      [t('leakage_detected_at'), issue.detectedAt],
+    ];
+    for (const [k,v] of lines) {
+      const p = document.createElement('p'); p.className = 'leakage-detail-line';
+      const strong = document.createElement('strong'); strong.textContent = `${k}: `;
+      p.append(strong, document.createTextNode(String(v ?? '—')));
+      body.append(p);
+    }
+    if (issue.explanation) { const p = document.createElement('p'); p.textContent = issue.explanation; body.append(p); }
+    if (Array.isArray(issue.sourceRecords) && issue.sourceRecords.length) {
+      const h = document.createElement('h4'); h.textContent = t('leakage_source_records'); body.append(h);
+      const pre = document.createElement('pre'); pre.className = 'leakage-source-pre';
+      pre.textContent = JSON.stringify(issue.sourceRecords, null, 2);
+      body.append(pre);
+    }
+    openModal({ title: issue.title || t('leakage_issue'), body, confirmText: t('modal_close'), cancelText: null });
   }
 
   function renderKpis() {
@@ -1829,15 +2024,26 @@
     renderDashboard();
 
     try {
-      const results = await Promise.allSettled([
+      const leakageParams = new URLSearchParams();
+    const lf = state.leakageFilters || {};
+    if (lf.dateFrom) leakageParams.set('dateFrom', lf.dateFrom);
+    if (lf.dateTo) leakageParams.set('dateTo', lf.dateTo);
+    if (lf.compareDateFrom) leakageParams.set('compareDateFrom', lf.compareDateFrom);
+    if (lf.compareDateTo) leakageParams.set('compareDateTo', lf.compareDateTo);
+    if (lf.company) leakageParams.set('company', lf.company);
+    const leakageQs = leakageParams.toString();
+    const results = await Promise.allSettled([
         api(`/api/dashboard/overview${force ? '?refresh=true' : ''}`),
         api('/api/dashboard/analysis'),
         api('/api/dashboard/modules'),
+        api(`/api/financial-leakage/dashboard${leakageQs ? `?${leakageQs}` : ''}`),
       ]);
-      const [overview, analysis, modules] = results;
+      const [overview, analysis, modules, leakage] = results;
       if (overview.status === 'fulfilled') state.dashboard.overview = overview.value;
       if (analysis.status === 'fulfilled') state.dashboard.analysis = analysis.value;
       if (modules.status === 'fulfilled') state.dashboard.modules = modules.value;
+      if (leakage.status === 'fulfilled') { state.dashboard.financialLeakage = leakage.value; state.dashboard.financialLeakageError = null; }
+      if (leakage.status === 'rejected') { state.dashboard.financialLeakageError = leakage.reason && leakage.reason.message ? leakage.reason.message : t('request_failed'); }
 
       const failures = results.filter((result) => result.status === 'rejected');
       state.dashboard.loaded = results.some((result) => result.status === 'fulfilled');
@@ -1862,6 +2068,7 @@
   const MAX_SEARCH_VALUES = 50;
   const MAX_SEARCH_VALUE_LENGTH = 2048;
   const SEARCH_VALUE_SEPARATORS = /[\n\r\t,;|]+/;
+  const MODULE_SEARCH_DEBOUNCE_MS = 400;
 
   function splitSearchValues(value) {
     const text = String(value || '').trim();
@@ -1900,8 +2107,10 @@
     const summary = moduleSummary(id);
     const definition = moduleDefinition(id);
     if (!summary && !definition) return;
+    cancelModuleSearchTimer();
     state.activeModule = id;
     state.records = { loading: true, error: null, search: initialSearch, scan, top: 25, skip: 0, data: null };
+    dom.moduleSearchInput.value = initialSearch;
     const modulePath = `/modules/${encodeURIComponent(id)}`;
     if (window.location.pathname !== modulePath) window.history.pushState({ module: id }, '', modulePath);
     setView('module', { silent: true });
@@ -1911,6 +2120,7 @@
   }
 
   function closeModule() {
+    cancelModuleSearchTimer();
     if (window.location.pathname.startsWith('/modules/')) window.history.replaceState({}, '', '/');
     state.activeModule = null;
     state.records = { loading: false, error: null, search: '', top: 25, skip: 0, data: null };
@@ -1919,6 +2129,7 @@
     dom.moduleBrowserDescription.textContent = '';
     dom.moduleBrowserCategory.textContent = '';
     dom.moduleBrowserCount.textContent = '';
+    dom.moduleSearchInput.value = '';
     dom.moduleTableWrap.replaceChildren();
     dom.modulePageInfo.textContent = '';
     setView('dashboard', { silent: true });
@@ -1945,13 +2156,11 @@
       definition && (definition.searchField || (Array.isArray(definition.scanFields) && definition.scanFields.length > 0)),
     );
     dom.moduleSearch.hidden = !supportsSearch;
-    dom.moduleSearchInput.disabled = !supportsSearch || state.records.loading;
-    dom.moduleSearchBtn.disabled = !supportsSearch || state.records.loading;
-    dom.moduleSearchClear.disabled =
-      !supportsSearch || state.records.loading || !state.records.search;
-    if (!supportsSearch) dom.moduleSearchInput.value = '';
-    else if (document.activeElement !== dom.moduleSearchInput) {
-      dom.moduleSearchInput.value = state.records.search;
+    dom.moduleSearchInput.disabled = !supportsSearch;
+    dom.moduleSearchClear.disabled = !supportsSearch || !dom.moduleSearchInput.value.trim();
+    if (!supportsSearch) {
+      cancelModuleSearchTimer();
+      dom.moduleSearchInput.value = '';
     }
 
     const data = state.records.data;
@@ -2055,6 +2264,7 @@
   async function loadModuleRecords() {
     if (!state.activeModule) return;
     const moduleId = state.activeModule;
+    const requestId = ++moduleRecordsRequestId;
     state.records.loading = true;
     state.records.error = null;
     renderModuleBrowser();
@@ -2069,38 +2279,68 @@
       const data = await api(
         `/api/dashboard/modules/${encodeURIComponent(moduleId)}/records?${params.toString()}`,
       );
-      if (state.activeModule !== moduleId) return;
+      if (state.activeModule !== moduleId || requestId !== moduleRecordsRequestId) return;
       state.records.data = data;
       state.records.error = null;
       if (typeof data.top === 'number') state.records.top = data.top;
       if (typeof data.skip === 'number') state.records.skip = data.skip;
     } catch (error) {
-      if (state.activeModule !== moduleId) return;
+      if (state.activeModule !== moduleId || requestId !== moduleRecordsRequestId) return;
       state.records.error = error && error.message ? error.message : t('module_records_error');
       state.records.data = null;
     } finally {
-      if (state.activeModule === moduleId) {
+      if (state.activeModule === moduleId && requestId === moduleRecordsRequestId) {
         state.records.loading = false;
         renderModuleBrowser();
       }
     }
   }
 
-  function submitModuleSearch(event) {
-    event.preventDefault();
-    if (!state.activeModule || state.records.loading) return;
-    state.records.search = dom.moduleSearchInput.value.trim();
+  function cancelModuleSearchTimer() {
+    if (moduleSearchTimer === null) return;
+    window.clearTimeout(moduleSearchTimer);
+    moduleSearchTimer = null;
+  }
+
+  function applyModuleSearch(value) {
+    if (!state.activeModule) return;
+    const nextSearch = String(value || '').trim();
+    if (nextSearch === state.records.search && !state.records.error) {
+      renderModuleBrowser();
+      return;
+    }
+    state.records.search = nextSearch;
     state.records.scan = false;
     state.records.skip = 0;
     void loadModuleRecords();
   }
 
+  function scheduleModuleSearch() {
+    if (!state.activeModule) return;
+    cancelModuleSearchTimer();
+    dom.moduleSearchClear.disabled = !dom.moduleSearchInput.value.trim();
+    moduleSearchTimer = window.setTimeout(() => {
+      moduleSearchTimer = null;
+      if (!state.activeModule) return;
+      applyModuleSearch(dom.moduleSearchInput.value);
+    }, MODULE_SEARCH_DEBOUNCE_MS);
+  }
+
+  function submitModuleSearch(event) {
+    event.preventDefault();
+    cancelModuleSearchTimer();
+    if (!state.activeModule) return;
+    applyModuleSearch(dom.moduleSearchInput.value);
+  }
+
   function clearModuleSearch() {
-    if (!state.activeModule || state.records.loading) return;
+    cancelModuleSearchTimer();
+    if (!state.activeModule) return;
     state.records.search = '';
     state.records.scan = false;
     state.records.skip = 0;
     dom.moduleSearchInput.value = '';
+    dom.moduleSearchClear.disabled = true;
     void loadModuleRecords();
   }
 
@@ -2705,6 +2945,8 @@
     }
     setView('chat', { silent: true, skipFocus: true });
     state.current = null;
+    state.pendingAttachments = [];
+    renderPendingAttachments();
     dom.messages.replaceChildren();
     setEmptyVisible(true);
     updateTitle();
@@ -2727,6 +2969,44 @@
     }
     updateTitle();
     scrollToBottom(true);
+  }
+
+  function renderMessageImages(images) {
+    const gallery = document.createElement('div');
+    gallery.className = 'message-images';
+    for (const image of images) {
+      if (!image || typeof image.url !== 'string') continue;
+      const thumbnail = document.createElement('img');
+      thumbnail.src = image.url;
+      thumbnail.alt = image.name || t('attach_image');
+      thumbnail.loading = 'lazy';
+      gallery.append(thumbnail);
+    }
+    return gallery;
+  }
+
+  function renderMessageFiles(files) {
+    const list = document.createElement('div');
+    list.className = 'message-files';
+    for (const file of files) {
+      if (!file || typeof file.name !== 'string') continue;
+      const chip = document.createElement('span');
+      chip.className = 'message-file';
+      const icon = document.createElement('span');
+      icon.className = 'file-preview-icon';
+      icon.textContent = '▦';
+      icon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = file.name;
+      chip.append(icon, label);
+      if (file.truncated) {
+        const note = document.createElement('small');
+        note.textContent = t('excel_truncated');
+        chip.append(note);
+      }
+      list.append(chip);
+    }
+    return list;
   }
 
   function renderMessage(message, options) {
@@ -2752,6 +3032,12 @@
       errorText.textContent = options.error;
       body.append(errorText);
     } else if (message.role === 'user') {
+      if (message.images && message.images.length > 0) {
+        body.append(renderMessageImages(message.images));
+      }
+      if (message.files && message.files.length > 0) {
+        body.append(renderMessageFiles(message.files));
+      }
       const text = document.createElement('div');
       text.className = 'plain-text';
       text.dir = 'auto';
@@ -3124,15 +3410,140 @@
     });
   }
 
+  const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+  const EXCEL_MAX_BYTES = 4 * 1024 * 1024;
+  const IMAGE_MAX_PER_MESSAGE = 3;
+  const EXCEL_MAX_PER_MESSAGE = 2;
+  const ATTACHMENT_MAX_PER_MESSAGE = 5;
+  const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+  const EXCEL_MIME_TYPES = new Set([
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel.sheet.macroenabled.12',
+    'application/octet-stream',
+  ]);
+
+  function attachmentKind(file) {
+    if (IMAGE_MIME_TYPES.has(file.type)) return 'image';
+    if (EXCEL_MIME_TYPES.has(file.type) || /\.xls[mx]$/i.test(file.name)) return 'excel';
+    return null;
+  }
+
+  function pendingCount(kind) {
+    return state.pendingAttachments.filter((item) => item.kind === kind).length;
+  }
+
   function updateComposer() {
     const length = dom.input.value.length;
     const hasText = dom.input.value.trim().length > 0;
-    dom.send.disabled = state.sending || !hasText;
+    dom.send.disabled = state.sending || (!hasText && state.pendingAttachments.length === 0);
+    dom.attach.disabled = state.sending || state.pendingAttachments.length >= ATTACHMENT_MAX_PER_MESSAGE;
     dom.stop.hidden = !state.sending;
     dom.charCount.textContent = length > 3_200 ? `${length} / 4000` : '';
     dom.charCount.classList.toggle('limit', length > 3_800);
     const lines = dom.input.value.split('\n').length;
     dom.input.rows = Math.max(1, Math.min(6, lines));
+  }
+
+  function renderPendingAttachments() {
+    dom.imagePreviews.replaceChildren();
+    dom.imagePreviews.hidden = state.pendingAttachments.length === 0;
+    for (const attachment of state.pendingAttachments) {
+      const item = document.createElement('div');
+      item.className = attachment.kind === 'image' ? 'image-preview' : 'image-preview file-preview';
+      if (attachment.kind === 'image') {
+        const thumbnail = document.createElement('img');
+        thumbnail.src = attachment.url;
+        thumbnail.alt = attachment.name || t('attach_image');
+        thumbnail.loading = 'lazy';
+        item.append(thumbnail);
+      } else {
+        const icon = document.createElement('span');
+        icon.className = 'file-preview-icon';
+        icon.textContent = '▦';
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.className = 'file-preview-name';
+        label.textContent = attachment.name || t('excel_attachment');
+        label.title = label.textContent;
+        item.append(icon, label);
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'image-preview-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `${t('image_remove')}${attachment.name ? `: ${attachment.name}` : ''}`);
+      remove.addEventListener('click', () => {
+        state.pendingAttachments = state.pendingAttachments.filter((candidate) => candidate.id !== attachment.id);
+        renderPendingAttachments();
+        updateComposer();
+      });
+      item.append(remove);
+      dom.imagePreviews.append(item);
+    }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addAttachmentFiles(files) {
+    const incoming = Array.from(files || []);
+    if (incoming.length === 0) return;
+    let added = 0;
+    const addedByKind = { image: 0, excel: 0 };
+    for (const file of incoming) {
+      if (state.pendingAttachments.length + added >= ATTACHMENT_MAX_PER_MESSAGE) {
+        toast(t('attachment_limit'), true);
+        break;
+      }
+      const kind = attachmentKind(file);
+      if (!kind) {
+        toast(t('image_unsupported'), true);
+        continue;
+      }
+      if (kind === 'image' && !supportsImages()) {
+        toast(t('model_text_only'), true);
+        continue;
+      }
+      if (kind === 'image' && pendingCount('image') + addedByKind.image >= IMAGE_MAX_PER_MESSAGE) {
+        toast(t('image_limit'), true);
+        continue;
+      }
+      if (kind === 'excel' && pendingCount('excel') + addedByKind.excel >= EXCEL_MAX_PER_MESSAGE) {
+        toast(t('excel_limit'), true);
+        continue;
+      }
+      const maxBytes = kind === 'image' ? IMAGE_MAX_BYTES : EXCEL_MAX_BYTES;
+      if (file.size > maxBytes) {
+        toast(t('image_too_large'), true);
+        continue;
+      }
+      try {
+        const url = await readFileAsDataUrl(file);
+        state.pendingAttachments.push({
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          kind,
+          url,
+          name: file.name,
+          bytes: file.size,
+        });
+        added += 1;
+        addedByKind[kind] += 1;
+      } catch {
+        toast(t('image_unsupported'), true);
+      }
+    }
+    if (added > 0) {
+      renderPendingAttachments();
+      updateComposer();
+      dom.input.focus();
+    }
+    dom.imageInput.value = '';
   }
 
   async function consumeSse(response, onEvent) {
@@ -3175,14 +3586,26 @@
 
   async function sendMessage(rawText) {
     const text = String(rawText || '').trim();
-    if (!text || state.sending) return;
+    if ((!text && state.pendingAttachments.length === 0) || state.sending) return;
 
+    const sentAttachments = state.pendingAttachments.slice();
+    const sentImageFiles = sentAttachments.filter((item) => item.kind === 'image');
+    const sentExcelFiles = sentAttachments.filter((item) => item.kind === 'excel');
     const tempId = `temp-${Date.now()}`;
     const tempMessage = {
       id: tempId,
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
+      ...(sentImageFiles.length > 0 ? { images: sentImageFiles } : {}),
+      ...(sentExcelFiles.length > 0 ? { files: sentExcelFiles } : {}),
+    };
+    const restoreAttachments = () => {
+      if (state.pendingAttachments.length === 0 && sentAttachments.length > 0) {
+        state.pendingAttachments = sentAttachments.slice();
+        renderPendingAttachments();
+        updateComposer();
+      }
     };
     dom.messages.append(renderMessage(tempMessage));
     setEmptyVisible(false);
@@ -3221,6 +3644,8 @@
     dom.messages.append(thinkingEl);
 
     dom.input.value = '';
+    state.pendingAttachments = [];
+    renderPendingAttachments();
     updateComposer();
     scrollToBottom(true);
 
@@ -3267,6 +3692,7 @@
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
           setEmptyVisible(dom.messages.children.length === 0);
         } else {
           dom.messages.append(renderMessage({ id: `error-${Date.now()}`, role: 'assistant', content: message, createdAt: new Date().toISOString() }, { error: message }));
@@ -3282,7 +3708,10 @@
         headers,
         body: JSON.stringify({
           message: text,
+          ...(sentImageFiles.length > 0 ? { images: sentImageFiles.map((item) => ({ url: item.url, name: item.name })) } : {}),
+          ...(sentExcelFiles.length > 0 ? { files: sentExcelFiles.map((item) => ({ url: item.url, name: item.name })) } : {}),
           ...(state.current && state.current.id ? { conversationId: state.current.id } : {}),
+          ...(state.aiModel ? { model: state.aiModel } : {}),
           locale: state.lang,
         }),
         signal: state.abort.signal,
@@ -3311,6 +3740,7 @@
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
         }
         dom.messages.append(
           renderMessage(
@@ -3328,12 +3758,14 @@
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
           setEmptyVisible(dom.messages.children.length === 0);
         }
       } else {
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
         }
         const message = error && error.message ? error.message : t('failed_answer');
         if (ready) {
@@ -3489,6 +3921,66 @@
     }
   }
 
+  function currentModelEntry() {
+    return state.aiModelEntry || state.aiModels.find((entry) => entry.active) || state.aiModels[0] || null;
+  }
+
+  function supportsImages() {
+    const entry = currentModelEntry();
+    return !entry || entry.supportsImages !== false;
+  }
+
+  function applyModelCapabilities(showNotice = false) {
+    const canUseImages = supportsImages();
+    dom.imageInput.accept = canUseImages
+      ? 'image/png,image/jpeg,image/webp,image/gif,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12'
+      : '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12';
+    if (!canUseImages) {
+      const remaining = state.pendingAttachments.filter((item) => item.kind !== 'image');
+      if (remaining.length !== state.pendingAttachments.length) {
+        state.pendingAttachments = remaining;
+        renderPendingAttachments();
+        if (showNotice) toast(t('model_text_only'), true);
+      }
+    }
+    updateComposer();
+  }
+
+  async function loadModels() {
+    try {
+      const data = await api('/api/ai/models');
+      const models = Array.isArray(data && data.models) ? data.models : [];
+      state.aiModels = models;
+      dom.modelSelect.replaceChildren();
+      for (const entry of models) {
+        const option = document.createElement('option');
+        option.value = entry.model;
+        const badges = [];
+        if (entry.supportsImages === false) badges.push(t('model_text_only_badge'));
+        if (entry.available === false) badges.push(t('model_unavailable_badge'));
+        option.textContent = badges.length > 0 ? `${entry.label} · ${badges.join(' · ')}` : entry.label;
+        dom.modelSelect.append(option);
+      }
+      const remembered = localStorage.getItem(LS_MODEL);
+      const preferred =
+        models.find((entry) => entry.model === remembered && entry.available !== false) ||
+        models.find((entry) => entry.active && entry.available !== false) ||
+        models.find((entry) => entry.available !== false) ||
+        models[0] ||
+        null;
+      state.aiModel = preferred ? preferred.model : null;
+      state.aiModelEntry = preferred;
+      if (preferred) dom.modelSelect.value = preferred.model;
+      applyModelCapabilities();
+      if (remembered && preferred && remembered !== preferred.model) {
+        if (models.some((entry) => entry.model === remembered)) toast(t('model_not_available'), true);
+        localStorage.removeItem(LS_MODEL);
+      }
+    } catch (error) {
+      toast(t('model_switch_failed'), true);
+    }
+  }
+
   async function loadHealth() {
     try {
       const health = await api('/api/health');
@@ -3563,10 +4055,16 @@
     });
 
     dom.input.addEventListener('input', updateComposer);
+    dom.attach.addEventListener('click', () => dom.imageInput.click());
+    dom.imageInput.addEventListener('change', () => {
+      void addAttachmentFiles(dom.imageInput.files);
+    });
     dom.input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        if (!state.sending && dom.input.value.trim()) void sendMessage(dom.input.value);
+        if (!state.sending && (dom.input.value.trim() || state.pendingAttachments.length > 0)) {
+          void sendMessage(dom.input.value);
+        }
       }
     });
 
@@ -3582,6 +4080,31 @@
     dom.refreshDashboard.addEventListener('click', () => {
       void loadDashboard({ force: true });
     });
+
+    if (dom.leakageFilters) {
+      dom.leakageFilters.addEventListener('submit', (event) => {
+        event.preventDefault();
+        state.leakageFilters = {
+          dateFrom: dom.leakageDateFrom?.value || '',
+          dateTo: dom.leakageDateTo?.value || '',
+          compareDateFrom: dom.leakageCompareFrom?.value || '',
+          compareDateTo: dom.leakageCompareTo?.value || '',
+          company: dom.leakageCompany?.value?.trim() || '',
+        };
+        void loadDashboard({ force: true });
+      });
+    }
+    if (dom.leakageReset) {
+      dom.leakageReset.addEventListener('click', () => {
+        state.leakageFilters = { dateFrom: '', dateTo: '', compareDateFrom: '', compareDateTo: '', company: '' };
+        if (dom.leakageDateFrom) dom.leakageDateFrom.value = '';
+        if (dom.leakageDateTo) dom.leakageDateTo.value = '';
+        if (dom.leakageCompareFrom) dom.leakageCompareFrom.value = '';
+        if (dom.leakageCompareTo) dom.leakageCompareTo.value = '';
+        if (dom.leakageCompany) dom.leakageCompany.value = '';
+        void loadDashboard({ force: true });
+      });
+    }
     dom.menuToggle.addEventListener('click', openSidebar);
     dom.sidebarClose.addEventListener('click', closeSidebar);
     dom.sidebarBackdrop.addEventListener('click', closeSidebar);
@@ -3615,6 +4138,7 @@
     });
     dom.scannerDialog.addEventListener('close', stopScanner);
     dom.moduleSearch.addEventListener('submit', submitModuleSearch);
+    dom.moduleSearchInput.addEventListener('input', scheduleModuleSearch);
     dom.moduleSearchClear.addEventListener('click', clearModuleSearch);
     dom.modulePrev.addEventListener('click', () => {
       if (state.records.loading || state.records.skip <= 0) return;
@@ -3643,12 +4167,22 @@
       state.lang = state.lang === 'ar' ? 'en' : 'ar';
       localStorage.setItem(LS_LANG, state.lang);
       applyLanguage();
+      if (state.aiModels.length > 0) void loadModels();
     });
 
     dom.themeToggle.addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem(LS_THEME, state.theme);
       applyTheme();
+    });
+
+    dom.modelSelect.addEventListener('change', () => {
+      const entry = state.aiModels.find((item) => item.model === dom.modelSelect.value);
+      if (!entry) return;
+      state.aiModel = entry.model;
+      state.aiModelEntry = entry;
+      localStorage.setItem(LS_MODEL, entry.model);
+      applyModelCapabilities(true);
     });
 
     dom.modalCancel.addEventListener('click', () => closeModal(false));
@@ -3685,6 +4219,7 @@
     if (await redirectFromStaticPreview()) return;
     if (!(await loadSession())) return;
 
+    await loadModels();
     await loadHealth();
     await loadDashboard();
     const moduleRoute = window.location.pathname.match(/^\/modules\/([^/]+)\/?$/);

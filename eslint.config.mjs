@@ -20,7 +20,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/ai/tools.ts', 'src/chat/service.ts', 'src/query/filter.ts'],
+    files: [
+      'src/ai/tools.ts',
+      'src/chat/excel.ts',
+      'src/chat/images.ts',
+      'src/chat/service.ts',
+      'src/query/filter.ts',
+    ],
     rules: {
       'no-control-regex': 'off',
     },

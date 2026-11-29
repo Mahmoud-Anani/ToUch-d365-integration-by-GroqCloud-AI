@@ -44,6 +44,8 @@ export interface OllamaProviderOptions {
 export interface OllamaConnectionStatus {
   connected: boolean;
   modelAvailable: boolean;
+  /** Registered local model names from the cached /api/tags probe. */
+  modelNames: string[];
 }
 
 interface OllamaToolCallWire {
@@ -151,16 +153,18 @@ function toOllamaMessages(messages: AIMessage[]): Array<Record<string, unknown>>
     wire.push({ role: 'system', content: systemParts.join('\n\n') });
   }
   for (const message of conversation) {
+    const images = message.images && message.images.length > 0 ? { images: message.images } : {};
     if (message.role === 'tool') {
       // Ollama accepts a plain tool result message; the backend has already
       // executed the tool and validated its arguments.
-      wire.push({ role: 'tool', content: message.content ?? '' });
+      wire.push({ role: 'tool', content: message.content ?? '', ...images });
       continue;
     }
     if (message.role === 'assistant' && message.tool_calls?.length) {
       wire.push({
         role: 'assistant',
         content: message.content ?? '',
+        ...images,
         tool_calls: message.tool_calls.map((call) => ({
           ...(call.id ? { id: call.id } : {}),
           function: {
@@ -171,7 +175,7 @@ function toOllamaMessages(messages: AIMessage[]): Array<Record<string, unknown>>
       });
       continue;
     }
-    wire.push({ role: message.role, content: message.content ?? '' });
+    wire.push({ role: message.role, content: message.content ?? '', ...images });
   }
   return wire;
 }
@@ -385,6 +389,7 @@ export class OllamaProvider implements AIProvider {
       const value = {
         connected: true,
         modelAvailable: models.some((name) => isModelMatch(name, this.model)),
+        modelNames: models,
       };
       this.cachedStatus = { at: now, value };
       return value;
@@ -392,10 +397,16 @@ export class OllamaProvider implements AIProvider {
       this.options.logger?.warn('Ollama connectivity check failed', {
         errorName: error instanceof Error ? error.name : 'UnknownError',
       });
-      const value = { connected: false, modelAvailable: false };
+      const value = { connected: false, modelAvailable: false, modelNames: [] };
       this.cachedStatus = { at: now, value };
       return value;
     }
+  }
+
+  /** Registered model names from the shared, cached /api/tags probe. */
+  async installedModelNames(): Promise<string[]> {
+    const connection = await this.getConnectionStatus();
+    return connection.connected ? connection.modelNames : [];
   }
 
   /** Browser-safe health snapshot; the connection probe is cached for 10s. */
@@ -449,15 +460,16 @@ export class OllamaProvider implements AIProvider {
     if (retry === 0) this.stats.requests += 1;
     const allowed = new Set((tools ?? []).map((tool) => tool.function.name));
     const maxCompletionTokens = options.maxCompletionTokens ?? this.options.maxCompletionTokens;
+    const selected = options.modelOverride;
     const body: Record<string, unknown> = {
-      model: this.model,
+      model: selected?.model ?? this.model,
       messages: toOllamaMessages(messages),
       stream: false,
       think: this.options.thinking,
       options: {
-        temperature: options.temperature ?? this.options.temperature,
+        temperature: options.temperature ?? selected?.temperature ?? this.options.temperature,
         num_predict: Math.max(1, Math.trunc(maxCompletionTokens)),
-        ...(this.options.numCtx ? { num_ctx: this.options.numCtx } : {}),
+        num_ctx: selected?.contextWindow ?? this.options.numCtx,
       },
     };
     if (tools && tools.length > 0 && !options.disableTools) {
@@ -473,7 +485,7 @@ export class OllamaProvider implements AIProvider {
         body: JSON.stringify(body),
         signal: AbortSignal.any([
           ...(options.signal ? [options.signal] : []),
-          AbortSignal.timeout(this.options.timeoutMs),
+          AbortSignal.timeout(selected?.timeoutMs ?? this.options.timeoutMs),
         ]),
       });
     } catch (error) {
@@ -561,6 +573,23 @@ export class OllamaProvider implements AIProvider {
           publicMessage:
             'This conversation is too large. Start a new chat or ask a narrower question.',
           message: `Ollama context length exceeded: ${upstream}`,
+        });
+      }
+      if (
+        /image (?:input )?is not supported|missing data required for image|provide the mmproj|does not support.*(image|vision|multimodal)|(image|vision|multimodal).*not support/i.test(
+          upstream,
+        )
+      ) {
+        this.options.logger?.warn('Ollama model is missing image/vision support', {
+          status: response.status,
+          upstream,
+        });
+        this.stats.failedRequests += 1;
+        throw new AIProviderError({
+          code: 'AI_MODEL_ERROR',
+          publicMessage:
+            'The local AI service could not read the attached image. Ask the administrator to check the model vision setup.',
+          message: `Ollama rejected image input: ${upstream}`,
         });
       }
       if (response.status >= 500 && retry < this.options.maxRetries) {

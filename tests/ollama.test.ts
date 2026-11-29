@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { OllamaProvider } from '../src/ai/ollama';
 import type { AIToolDefinition } from '../src/ai/types';
 import { AIProviderError } from '../src/errors';
-import { jsonResponse, testLogger } from './helpers';
+import { jsonResponse, testLogger, textResponse } from './helpers';
 
 const tools: AIToolDefinition[] = [
   {
@@ -85,6 +85,66 @@ describe('OllamaProvider', () => {
     ]);
     // No API key or cloud header is ever attached.
     expect(JSON.stringify(fetchImpl.mock.calls[0]?.[1])).not.toMatch(/authorization|api[_-]?key/i);
+  });
+
+  it('uses the selected registry profile for one request without mutating the provider', async () => {
+    const fetchImpl = vi.fn<FetchImpl>(async () =>
+      jsonResponse({ message: { role: 'assistant', content: 'Ready' } }),
+    );
+    const provider = createProvider(fetchImpl);
+
+    await provider.generateResponse([{ role: 'user', content: 'hi' }], {
+      modelOverride: {
+        model: 'd365-phi',
+        temperature: 0.4,
+        timeoutMs: 9_000,
+        contextWindow: 8192,
+        supportsTools: true,
+      },
+    });
+
+    const body = chatBody(fetchImpl.mock.calls[0]?.[1] as RequestInit);
+    expect(body).toMatchObject({
+      model: 'd365-phi',
+      options: { temperature: 0.4, num_ctx: 8192 },
+    });
+    // The startup model stays bound; the override is per request only.
+    expect(provider.model).toBe('d365-local');
+  });
+
+  it('forwards raw base64 images on the user message', async () => {
+    const fetchImpl = vi.fn<FetchImpl>(async () =>
+      jsonResponse({ message: { role: 'assistant', content: 'It is a scratch.' } }),
+    );
+    const provider = createProvider(fetchImpl);
+
+    await provider.generateResponse([
+      { role: 'system', content: 'System prompt' },
+      { role: 'user', content: 'What is this?', images: ['QUJD'] },
+    ]);
+
+    const body = chatBody(fetchImpl.mock.calls[0]?.[1] as RequestInit);
+    expect(body.messages).toEqual([
+      { role: 'system', content: 'System prompt' },
+      { role: 'user', content: 'What is this?', images: ['QUJD'] },
+    ]);
+  });
+
+  it('maps a missing-mmproj rejection to an actionable public error', async () => {
+    const fetchImpl = vi.fn<FetchImpl>(async () =>
+      textResponse(
+        '{"error":"image input is not supported - hint: if this is unexpected, you may need to provide the mmproj"}',
+        { status: 500 },
+      ),
+    );
+    const provider = createProvider(fetchImpl);
+
+    await expect(
+      provider.generateResponse([{ role: 'user', content: 'What is this?', images: ['QUJD'] }]),
+    ).rejects.toMatchObject({
+      code: 'AI_MODEL_ERROR',
+      publicMessage: expect.stringContaining('model vision setup'),
+    });
   });
 
   it('folds late system messages into one leading message so Qwen never returns 500', async () => {

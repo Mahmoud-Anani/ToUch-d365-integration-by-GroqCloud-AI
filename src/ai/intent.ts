@@ -93,13 +93,27 @@ export function detectNamedSearchIntent(question: string): NamedSearchIntent | u
   return { category: 'products', searchTerm };
 }
 
-export function classifyQuestionIntent(question: string): QuestionIntent {
+export interface QuestionClassificationContext {
+  hasImages?: boolean;
+  hasFiles?: boolean;
+}
+
+export function classifyQuestionIntent(
+  question: string,
+  context: QuestionClassificationContext = {},
+): QuestionIntent {
   const text = normalize(question);
-  if (!text) return 'erp';
+  if (!text) return context.hasImages || context.hasFiles ? 'general' : 'erp';
   if (ERP_TERMS.test(text) || ERP_TERMS_AR.test(text)) return 'erp';
   if (SOCIAL_OPENING.test(text) || GENERAL_TOPIC.test(text) || GENERAL_TOPIC_AR.test(text)) {
     return 'general';
   }
+  // A question about supplied images or spreadsheet rows is answered from that
+  // context unless it explicitly names ERP data. Without this, phrasing such as
+  // "describe this image" falls through to the ERP tool path, which drops the
+  // vision payload after the first tool iteration and answers as if nothing was
+  // attached.
+  if (context.hasImages || context.hasFiles) return 'general';
   // Ambiguous short fragments ("how many?") stay on the ERP path so real
   // follow-up questions continue to use live D365 evidence.
   return 'erp';

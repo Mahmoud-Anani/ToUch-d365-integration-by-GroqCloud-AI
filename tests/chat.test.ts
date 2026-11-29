@@ -9,6 +9,7 @@ import { JsonConversationStore, normaliseTitle, createConversationStore } from '
 import type { ConversationRecord } from '../src/chat/types';
 import { NotFoundError, ValidationError } from '../src/errors';
 import { testConfig, testLogger } from './helpers';
+import { xlsxDataUrl } from './helpers/xlsx';
 
 const tempDirs: string[] = [];
 
@@ -262,6 +263,87 @@ describe('ChatService conversation lifecycle', () => {
     expect(second.history).toEqual([{ role: 'user', content: 'First question' }]);
     expect(second.conversation.messages).toHaveLength(2);
     expect(second.conversation.title).toBe('First question');
+  });
+
+  it('stores images, forwards them to the agent, and exposes them publicly', async () => {
+    const { agent, run } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: 'What defect is shown?',
+      images: [{ url: png, name: 'defect.png' }],
+    });
+
+    expect(turn.images).toEqual([png.split(',')[1]]);
+    expect(turn.userMessage.images?.[0]).toMatchObject({ mediaType: 'image/png', name: 'defect.png' });
+
+    await service.generate(turn);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ question: 'What defect is shown?', images: [png.split(',')[1]] }),
+    );
+
+    const publicConversation = await service.completeTurn(turn, agentResult());
+    expect(publicConversation.messages[0]!.images?.[0]!.url).toBe(png);
+  });
+
+  it('supports image-only questions and rejects invalid image input', async () => {
+    const { service } = makeService();
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const turn = await service.startTurn({ userId: 'user-a', message: '', images: [png], locale: 'en' });
+    expect(turn.question).toBe('Describe what you see in this image.');
+
+    await expect(
+      service.startTurn({
+        userId: 'user-a',
+        message: 'hi',
+        images: ['data:image/svg+xml;base64,AAAA'],
+      }),
+    ).rejects.toThrow(/Unsupported image/);
+  });
+
+  it('extracts spreadsheet text for the agent and keeps it out of public history', async () => {
+    const { agent, run } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const workbook = await xlsxDataUrl([['Product', 'Stock'], ['Widget', 12]], 'Stock');
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: 'Summarize this stock list',
+      files: [{ url: workbook, name: 'stock.xlsx' }],
+    });
+
+    expect(turn.question).toContain('Summarize this stock list');
+    expect(turn.question).toContain('Widget\t12');
+    expect(turn.userMessage.files?.[0]).toMatchObject({ name: 'stock.xlsx', rowCount: 2 });
+    expect(turn.userMessage.files?.[0]).toHaveProperty('text');
+
+    await service.generate(turn);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ hasFiles: true, question: expect.stringContaining('Widget\t12') }),
+    );
+
+    const publicConversation = await service.completeTurn(turn, agentResult());
+    expect(publicConversation.messages[0]!.files?.[0]).toMatchObject({ name: 'stock.xlsx' });
+    expect(publicConversation.messages[0]!.files?.[0]).not.toHaveProperty('text');
+  });
+
+  it('uses a combined default question for image and spreadsheet-only turns', async () => {
+    const { agent } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+    const workbook = await xlsxDataUrl([['Product', 'Stock']], 'Stock');
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: '',
+      images: [{ url: png, name: 'photo.png' }],
+      files: [{ url: workbook, name: 'stock.xlsx' }],
+    });
+
+    expect(turn.question).toMatch(/Describe the attached image and summarize the attached spreadsheet/);
   });
 
   it('isolates conversations between users', async () => {

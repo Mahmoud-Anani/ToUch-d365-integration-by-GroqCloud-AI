@@ -9,6 +9,7 @@ import { status, TOOL_PHASE, type AgentStatus } from './status';
 import type { ToolRegistry } from './tools';
 import type {
   AICompletion,
+  AIModelOverride,
   AIProvider,
   AIMessage,
   AIToolCall,
@@ -24,6 +25,10 @@ export interface AgentHistoryMessage {
 
 export interface AgentInput {
   question: string;
+  /** Raw base64 image payloads for vision-capable local models. */
+  images?: string[];
+  /** Spreadsheet text is already included in the question; this tunes the prompt contract. */
+  hasFiles?: boolean;
   history?: AgentHistoryMessage[];
   dataContext?: DataContextEntry[];
   userId: string;
@@ -31,6 +36,8 @@ export interface AgentInput {
   locale?: string;
   signal?: AbortSignal;
   emitStatus?: (update: AgentStatus) => void;
+  /** Registry profile selected by the browser for this turn. */
+  modelOverride?: AIModelOverride;
 }
 
 export interface AgentResult {
@@ -202,10 +209,13 @@ export class Agent {
     const usage: Required<AIUsage> = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let usageSeen = false;
     let completionTokensUsed = 0;
-    let model = this.model;
+    let model = input.modelOverride?.model ?? this.model;
     let providerName = this.provider.primaryProviderName ?? this.provider.name;
     const task = taskForQuestion(input.question);
-    const needsTools = classifyQuestionIntent(input.question) === 'erp';
+    const hasImages = Boolean(input.images && input.images.length > 0);
+    const hasFiles = Boolean(input.hasFiles);
+    const needsTools =
+      classifyQuestionIntent(input.question, { hasImages, hasFiles }) === 'erp';
     let iterations = 0;
     let forcedToolRetries = 0;
 
@@ -224,6 +234,8 @@ export class Agent {
     const systemPrompt = buildSystemPrompt({
       locale: input.locale,
       maxContextChars: this.config.ai.maxContextChars,
+      hasImages,
+      hasFiles,
     });
     const context = formatBusinessContext(
       input.dataContext ?? [],
@@ -234,6 +246,21 @@ export class Agent {
     const messages: AIMessage[] = [
       { role: 'system', content: context ? `${systemPrompt}\n\n${context}` : systemPrompt },
     ];
+    const originalImages = input.images && input.images.length > 0 ? [...input.images] : undefined;
+    let imagesDetached = false;
+    let finalImagesAttached = false;
+    const attachImagesForFinal = (): void => {
+      if (!imagesDetached || !originalImages || finalImagesAttached) return;
+      messages.push({
+        role: 'user',
+        content:
+          input.locale === 'ar'
+            ? 'استخدم الصور المرفقة عند كتابة الإجابة النهائية.'
+            : 'Use the attached image(s) when writing the final answer.',
+        images: originalImages,
+      });
+      finalImagesAttached = true;
+    };
 
     const history = (input.history ?? [])
       .filter((message) => message.content.trim().length > 0)
@@ -244,7 +271,11 @@ export class Agent {
         content: trimContent(message.content, MAX_HISTORY_MESSAGE_CHARS),
       });
     }
-    messages.push({ role: 'user', content: input.question });
+    messages.push({
+      role: 'user',
+      content: input.question,
+      ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
+    });
 
     safeEmit(input.emitStatus, status('thinking'));
 
@@ -407,7 +438,16 @@ export class Agent {
           signal: input.signal,
           maxCompletionTokens: requestMaxTokens,
           task,
+          ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
         });
+        // Images belong to the user's original question only. Keep them out of
+        // subsequent tool iterations so vision payloads are not resent and the
+        // context budget stays bounded. The final synthesis still needs them,
+        // so attach them once more when no tool call produced the answer.
+        if (step === 0) {
+          for (const message of messages) delete message.images;
+          imagesDetached = true;
+        }
         addUsage(completion, requestMaxTokens);
 
         if (completion.toolCalls.length === 0) {
@@ -528,10 +568,12 @@ export class Agent {
                 'The tool-call budget is exhausted, or the completion-token budget has been reached. Using only the evidence already gathered, provide the best final answer now. State clearly what is partial or unknown. Do not call tools or invent data.',
             });
           }
+          attachImagesForFinal();
           const completion = await this.provider.generateResponse(messages, {
             signal: input.signal,
             maxCompletionTokens: Math.min(this.config.ai.maxCompletionTokens, remainingTokens),
             task: needsTools ? 'data_summarization' : 'general_question',
+            ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
           });
           addUsage(completion, Math.min(this.config.ai.maxCompletionTokens, remainingTokens));
           finalContent = completion.content.trim();
@@ -544,10 +586,12 @@ export class Agent {
         const remainingTokens = this.config.ai.maxTurnCompletionTokens - completionTokensUsed;
         if (remainingTokens > 0) {
           const requestMaxTokens = Math.min(this.config.ai.maxCompletionTokens, remainingTokens);
+          attachImagesForFinal();
           const completion = await this.provider.generateResponse(messages, {
             signal: input.signal,
             maxCompletionTokens: requestMaxTokens,
             task: 'data_summarization',
+            ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
           });
           addUsage(completion, requestMaxTokens);
           finalContent = completion.content.trim();

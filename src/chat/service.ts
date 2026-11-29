@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { AppConfig } from '../config';
+import type { AppConfig, LocalModelEntry } from '../config';
 import type { Logger } from '../logger';
 import { NotFoundError, ValidationError } from '../errors';
 import type { Agent, AgentResult } from '../ai/agent';
 import type { Attachment, DataContextEntry, SourceReference } from '../ai/attachments';
 import { friendlyLabel } from '../ai/business';
+import {
+  normalizeExcelFiles,
+  pruneStoredExcel,
+  publicExcelFiles,
+  toExcelModelContext,
+  type ChatExcelFile,
+} from './excel';
+import { normalizeImages, pruneStoredImages, toModelImages } from './images';
 import type { ConversationStore } from './store';
 import { DEFAULT_TITLE, normaliseTitle } from './store';
 import type {
@@ -12,18 +20,29 @@ import type {
   ChatMessageRecord,
   ConversationRecord,
   ConversationSummary,
+  PublicChatMessage,
   PublicConversation,
 } from './types';
 
 const MAX_MESSAGE_CHARS = 4_000;
 const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9-]{1,80}$/;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
+const IMAGE_ONLY_QUESTION_EN = 'Describe what you see in this image.';
+const IMAGE_ONLY_QUESTION_AR = 'صف ما تراه في هذه الصورة.';
+const FILE_ONLY_QUESTION_EN = 'Summarize the attached spreadsheet.';
+const FILE_ONLY_QUESTION_AR = 'لخص جدول البيانات المرفق.';
+const BOTH_ONLY_QUESTION_EN = 'Describe the attached image and summarize the attached spreadsheet.';
+const BOTH_ONLY_QUESTION_AR = 'صف الصورة المرفقة ولخص جدول البيانات المرفق.';
 
 export interface StartTurnInput {
   userId: string;
   conversationId?: string;
   message: string;
   locale?: string;
+  images?: unknown;
+  files?: unknown;
+  /** Registered local model name selected in the browser. */
+  model?: unknown;
 }
 
 export interface PreparedTurn {
@@ -31,14 +50,24 @@ export interface PreparedTurn {
   userMessage: ChatMessageRecord;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   question: string;
+  images: string[];
+  files: ChatExcelFile[];
   dataContext: DataContextEntry[];
+  /** Resolved registry profile used for every completion in this turn. */
+  model: LocalModelEntry;
   created: boolean;
 }
 
-function validateMessage(raw: unknown): string {
-  if (typeof raw !== 'string') throw new ValidationError('"message" is required and must be a string.');
+function validateMessage(raw: unknown, allowEmpty = false): string {
+  if (typeof raw !== 'string') {
+    if (allowEmpty && (raw === undefined || raw === null)) return '';
+    throw new ValidationError('"message" is required and must be a string.');
+  }
   const message = raw.trim();
-  if (!message) throw new ValidationError('"message" must not be empty.');
+  if (!message) {
+    if (allowEmpty) return '';
+    throw new ValidationError('"message" must not be empty.');
+  }
   if (message.length > MAX_MESSAGE_CHARS) {
     throw new ValidationError(`"message" must be at most ${MAX_MESSAGE_CHARS} characters.`);
   }
@@ -203,26 +232,31 @@ function publicSources(sources: SourceReference[] | undefined): SourceReference[
   });
 }
 
+export function publicMessage(message: ChatMessageRecord): PublicChatMessage {
+  const safeMeta = publicMeta(message.meta);
+  const safeAttachments = publicAttachments(message.attachments);
+  const safeFiles = publicExcelFiles(message.files);
+  const safeSources = publicSources(message.sources);
+  return {
+    id: message.id,
+    role: message.role,
+    content: message.content,
+    createdAt: message.createdAt,
+    ...(safeAttachments ? { attachments: safeAttachments } : {}),
+    ...(message.images && message.images.length > 0 ? { images: message.images } : {}),
+    ...(safeFiles ? { files: safeFiles } : {}),
+    ...(safeSources ? { sources: safeSources } : {}),
+    ...(safeMeta ? { meta: safeMeta } : {}),
+  };
+}
+
 function toPublic(conversation: ConversationRecord): PublicConversation {
   return {
     id: conversation.id,
     title: conversation.title,
     createdAt: conversation.createdAt,
     updatedAt: conversation.updatedAt,
-    messages: conversation.messages.map((message) => {
-      const safeMeta = publicMeta(message.meta);
-      const safeAttachments = publicAttachments(message.attachments);
-      const safeSources = publicSources(message.sources);
-      return {
-        id: message.id,
-        role: message.role,
-        content: message.content,
-        createdAt: message.createdAt,
-        ...(safeAttachments ? { attachments: safeAttachments } : {}),
-        ...(safeSources ? { sources: safeSources } : {}),
-        ...(safeMeta ? { meta: safeMeta } : {}),
-      };
-    }),
+    messages: conversation.messages.map(publicMessage),
   };
 }
 
@@ -291,13 +325,49 @@ export class ChatService {
     if (!deleted) throw new NotFoundError('Conversation not found.');
   }
 
+  /** Only enabled registry profiles can be selected; never trust a raw model string. */
+  private resolveModel(raw: unknown): LocalModelEntry {
+    const registry = this.config.ai.modelRegistry;
+    const active = registry.find((entry) => entry.model === this.config.ai.model);
+    if (raw === undefined || raw === null || raw === '') return active ?? registry[0]!;
+    if (typeof raw !== 'string') throw new ValidationError('"model" must be a string.');
+    const entry = registry.find((candidate) => candidate.model === raw);
+    if (!entry) throw new ValidationError('The selected AI model is not available.');
+    return entry;
+  }
+
   /**
    * Persists the user message before the AI call so a failed/slow answer never
    * loses the question. History excludes the new message; the agent receives it
    * separately as the current question.
    */
   async startTurn(input: StartTurnInput): Promise<PreparedTurn> {
-    const message = validateMessage(input.message);
+    const model = this.resolveModel(input.model);
+    const images = normalizeImages(input.images, this.config.images);
+    if (!model.supportsImages && images.length > 0) {
+      throw new ValidationError(
+        'The selected model does not support images. Remove the images or select a vision model.',
+      );
+    }
+    const files = await normalizeExcelFiles(input.files, this.config.excel);
+    const message = validateMessage(input.message, images.length > 0 || files.length > 0);
+    const hasImages = images.length > 0;
+    const hasFiles = files.length > 0;
+    const question =
+      message ||
+      (hasImages && hasFiles
+        ? input.locale === 'ar'
+          ? BOTH_ONLY_QUESTION_AR
+          : BOTH_ONLY_QUESTION_EN
+        : hasImages
+          ? input.locale === 'ar'
+            ? IMAGE_ONLY_QUESTION_AR
+            : IMAGE_ONLY_QUESTION_EN
+          : input.locale === 'ar'
+            ? FILE_ONLY_QUESTION_AR
+            : FILE_ONLY_QUESTION_EN);
+    const modelContext = toExcelModelContext(files, this.config.excel.maxContextChars);
+    const modelQuestion = modelContext ? `${question}\n\n${modelContext}` : question;
     const conversationId = validateConversationId(input.conversationId);
 
     let conversation: ConversationRecord;
@@ -313,23 +383,36 @@ export class ChatService {
 
     const history = conversation.messages
       .filter((item) => item.role === 'user' || item.role === 'assistant')
-      .map((item) => ({ role: item.role, content: item.content }));
+      .map((item) => ({
+        role: item.role,
+        content:
+          item.role === 'user'
+            ? (() => {
+                const context = toExcelModelContext(item.files, this.config.excel.maxContextChars);
+                return context ? `${item.content}\n\n${context}` : item.content;
+              })()
+            : item.content,
+      }));
 
     const timestamp = new Date().toISOString();
     const userMessage: ChatMessageRecord = {
       id: randomUUID(),
       role: 'user',
-      content: message,
+      content: question,
       createdAt: timestamp,
+      ...(images.length > 0 ? { images } : {}),
+      ...(files.length > 0 ? { files } : {}),
     };
     conversation.messages.push(userMessage);
 
     if (conversation.title === DEFAULT_TITLE && conversation.messages.length === 1) {
-      conversation.title = titleFromMessage(message);
+      conversation.title = titleFromMessage(question);
     }
     if (conversation.messages.length > this.config.conversations.maxMessages) {
       conversation.messages = conversation.messages.slice(-this.config.conversations.maxMessages);
     }
+    pruneStoredImages(conversation.messages, this.config.images.maxPerConversation);
+    pruneStoredExcel(conversation.messages, this.config.excel.maxPerConversation);
     conversation.updatedAt = timestamp;
     await this.store.save(conversation);
 
@@ -337,8 +420,11 @@ export class ChatService {
       conversation,
       userMessage,
       history,
-      question: message,
+      question: modelQuestion,
+      images: toModelImages(images) ?? [],
+      files,
       dataContext: conversation.dataContext ?? [],
+      model,
       created,
     };
   }
@@ -353,6 +439,8 @@ export class ChatService {
   ): Promise<AgentResult> {
     return this.agent.run({
       question: prepared.question,
+      images: prepared.images,
+      hasFiles: prepared.files.length > 0,
       history: prepared.history,
       dataContext: prepared.dataContext,
       userId: prepared.conversation.userId,
@@ -360,10 +448,12 @@ export class ChatService {
       ...(options.locale ? { locale: options.locale } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.emitStatus ? { emitStatus: options.emitStatus } : {}),
+      modelOverride: prepared.model,
     });
   }
 
-  async completeTurn(prepared: PreparedTurn, result: AgentResult): Promise<PublicConversation> {    const conversation = prepared.conversation;
+  async completeTurn(prepared: PreparedTurn, result: AgentResult): Promise<PublicConversation> {
+    const conversation = prepared.conversation;
     const timestamp = new Date().toISOString();
     const assistantMessage: ChatMessageRecord = {
       id: randomUUID(),

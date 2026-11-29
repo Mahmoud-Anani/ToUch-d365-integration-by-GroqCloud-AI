@@ -63,12 +63,20 @@ describe('DashboardService records search', () => {
     expect(result.total).toBe(2);
   });
 
-  it('matches several text values across code and name fields', async () => {
+  it('matches several text values across identifier fields', async () => {
     const { service } = createRecordsService(ROWS);
 
-    const result = await service.records('customers', { search: 'beta; C003' });
+    const result = await service.records('customers', { search: 'c002; C003' });
 
     expect(result.records.map((row) => row.CustomerAccount)).toEqual(['C002', 'C003']);
+  });
+
+  it('does not match descriptive name fields during identifier search', async () => {
+    const { service } = createRecordsService(ROWS);
+
+    const result = await service.records('customers', { search: 'Beta' });
+
+    expect(result.records).toEqual([]);
   });
 
   it('uses the last segment of a scanned URL as a search value', async () => {

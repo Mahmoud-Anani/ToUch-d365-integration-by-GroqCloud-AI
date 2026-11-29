@@ -39,6 +39,16 @@ describe('classifyQuestionIntent', () => {
     }
   });
 
+  it('routes attachment-only questions away from ERP tools unless ERP data is named', () => {
+    expect(classifyQuestionIntent('Describe the image in one sentence.', { hasImages: true })).toBe('general');
+    expect(classifyQuestionIntent('Summarize the attached spreadsheet.', { hasFiles: true })).toBe('general');
+    expect(classifyQuestionIntent('Describe the attached image and summarize the spreadsheet.', {
+      hasImages: true,
+      hasFiles: true,
+    })).toBe('general');
+    expect(classifyQuestionIntent('How many customers are in this screenshot?', { hasImages: true })).toBe('erp');
+  });
+
   it('routes plain record-list questions to the deterministic master-data path', () => {
     expect(detectListIntent('اريد قائمة بالموردين')).toEqual({ category: 'suppliers' });
     expect(detectListIntent('list all customers')).toEqual({ category: 'customers' });

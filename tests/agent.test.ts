@@ -96,6 +96,93 @@ function runAgent(
 }
 
 describe('Agent happy path', () => {
+  it('attaches images only to the first model call', async () => {
+    const imageCounts: number[] = [];
+    let step = 0;
+    const provider: AIProvider = {
+      name: 'fake',
+      model: 'fake-model',
+      async generateWithTools(messages) {
+        imageCounts.push(messages.reduce((total, message) => total + (message.images?.length ?? 0), 0));
+        step += 1;
+        return step === 1
+          ? completion('', [toolCall('searchEntities', {})])
+          : completion('There are 12 customers.');
+      },
+      async generateResponse() {
+        return completion('There are 12 customers.');
+      },
+      processToolResults: (calls, results) =>
+        results.map((result) => ({ role: 'tool', content: result.content })),
+    };
+    const tools = fakeTools({ content: { resultCount: 1 } });
+
+    const { promise } = runAgent(provider, tools.registry, { images: ['QUJD'] });
+    await promise;
+
+    expect(imageCounts).toEqual([1, 0]);
+  });
+
+  it('keeps images on the final answer for attachment-only questions', async () => {
+    let responseImages = 0;
+    const generateWithTools = vi.fn<AIProvider['generateWithTools']>(async () => {
+      throw new Error('ERP tools must not run for an image-only question');
+    });
+    const generateResponse = vi.fn<AIProvider['generateResponse']>(async (messages) => {
+      responseImages = messages.reduce((total, message) => total + (message.images?.length ?? 0), 0);
+      return completion('A solid blue image.');
+    });
+    const provider: AIProvider = {
+      name: 'fake',
+      model: 'fake-model',
+      generateWithTools,
+      generateResponse,
+      processToolResults: () => [],
+    };
+
+    const { promise } = runAgent(provider, fakeTools().registry, {
+      question: 'Describe the image in one sentence.',
+      images: ['QUJD'],
+    });
+    const result = await promise;
+
+    expect(generateWithTools).not.toHaveBeenCalled();
+    expect(responseImages).toBe(1);
+    expect(result.content).toBe('A solid blue image.');
+  });
+
+  it('reattaches images for final synthesis but not for tool iterations', async () => {
+    const toolImageCounts: number[] = [];
+    let finalImages = 0;
+    const provider: AIProvider = {
+      name: 'fake',
+      model: 'fake-model',
+      async generateWithTools(messages) {
+        toolImageCounts.push(
+          messages.reduce((total, message) => total + (message.images?.length ?? 0), 0),
+        );
+        return completion('', [toolCall('searchEntities', {})]);
+      },
+      async generateResponse(messages) {
+        finalImages = messages.reduce((total, message) => total + (message.images?.length ?? 0), 0);
+        return completion('Final answer from the image and ERP evidence.');
+      },
+      processToolResults: (calls, results) =>
+        results.map((result) => ({ role: 'tool', content: result.content })),
+    };
+
+    const { promise } = runAgent(
+      provider,
+      fakeTools({ content: { ok: true } }).registry,
+      { question: 'How many customers are in this image?', images: ['QUJD'] },
+      { AI_MAX_TOOL_ITERATIONS: '2' },
+    );
+    await promise;
+
+    expect(toolImageCounts).toEqual([1, 0]);
+    expect(finalImages).toBe(1);
+  });
+
   it('executes a tool call and returns the final answer', async () => {
     const provider = fakeProvider([
       completion('', [toolCall('searchEntities', { searchTerm: 'customers' })]),

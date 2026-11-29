@@ -98,6 +98,8 @@ export interface LocalModelEntry {
   temperature: number;
   contextWindow: number;
   supportsTools: boolean;
+  /** False for text-only models; image attachments are blocked for those profiles. */
+  supportsImages: boolean;
   /** Priority among local profiles if a future run selects another one. */
   priority: number;
   tasks: AITaskName[];
@@ -138,6 +140,20 @@ export interface AppConfig {
   d365: D365Config;
   ai: AIConfig;
   conversations: ConversationConfig;
+  images: {
+    maxBytes: number;
+    maxPerMessage: number;
+    maxPerConversation: number;
+  };
+  excel: {
+    maxBytes: number;
+    maxPerMessage: number;
+    maxPerConversation: number;
+    maxRows: number;
+    maxColumns: number;
+    maxCellChars: number;
+    maxContextChars: number;
+  };
   auth: AuthConfig;
   https: {
     keyFile?: string;
@@ -152,6 +168,26 @@ export interface AppConfig {
     sessionTtlMs: number;
     lanIp?: string;
     maxSessionsPerUser: number;
+  };
+  financialLeakage: {
+    marginDropWarningPct: number;
+    marginDropHighPct: number;
+    marginDropCriticalPct: number;
+    lowMarginWarningPct: number;
+    purchaseIncreaseWarningPct: number;
+    purchaseIncreaseHighPct: number;
+    purchaseIncreaseCriticalPct: number;
+    customerLowMarginWarningPct: number;
+    customerLowMarginHighPct: number;
+    customerLowMarginCriticalPct: number;
+    customerMinRevenue: number;
+    productionVarianceWarningPct: number;
+    productionVarianceHighPct: number;
+    productionVarianceCriticalPct: number;
+    inventorySlowDays: number;
+    inventoryExposureWarning: number;
+    inventoryExposureHigh: number;
+    inventoryExposureCritical: number;
   };
   auditLogFile?: string;
   warnings: string[];
@@ -273,6 +309,7 @@ function modelRegistryFromEnv(env: EnvLike, warnings: string[]): LocalModelEntry
         temperature: Math.min(2, Math.max(0, Number(str(env, 'OLLAMA_TEMPERATURE', '0.2')) || 0.2)),
         contextWindow: fallbackCtx,
         supportsTools: true,
+        supportsImages: true,
         priority: 0,
         tasks: [...ALL_AI_TASKS],
       },
@@ -318,6 +355,7 @@ function modelRegistryFromEnv(env: EnvLike, warnings: string[]): LocalModelEntry
       })(),
       contextWindow: clampNumber(record.contextWindow, 2_048, 262_144, fallbackCtx),
       supportsTools: record.supportsTools === undefined ? true : record.supportsTools === true,
+      supportsImages: record.supportsImages === undefined ? true : record.supportsImages === true,
       priority: clampNumber(record.priority, 0, 100, index),
       tasks: tasks.length > 0 ? tasks : [...ALL_AI_TASKS],
     });
@@ -522,11 +560,32 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
     throw new Error('SESSION_COOKIE_NAME must contain only letters, digits, dots, underscores, or hyphens.');
   }
 
+  const chatImageMaxBytes = clamp(
+    int(env, 'CHAT_IMAGE_MAX_BYTES', 2 * 1024 * 1024),
+    64 * 1024,
+    10 * 1024 * 1024,
+  );
+  const chatImageMaxPerMessage = clamp(int(env, 'CHAT_IMAGE_MAX_PER_MESSAGE', 3), 1, 8);
+  const chatImageMaxPerConversation = Math.max(
+    chatImageMaxPerMessage,
+    clamp(int(env, 'CHAT_IMAGE_MAX_PER_CONVERSATION', 6), 1, 40),
+  );
+  const chatExcelMaxBytes = clamp(
+    int(env, 'CHAT_EXCEL_MAX_BYTES', 4 * 1024 * 1024),
+    64 * 1024,
+    10 * 1024 * 1024,
+  );
+  const chatExcelMaxPerMessage = clamp(int(env, 'CHAT_EXCEL_MAX_PER_MESSAGE', 2), 1, 4);
+  const chatExcelMaxPerConversation = Math.max(
+    chatExcelMaxPerMessage,
+    clamp(int(env, 'CHAT_EXCEL_MAX_PER_CONVERSATION', 4), 1, 10),
+  );
+
   const config: AppConfig = {
     env: nodeEnv,
     port: clamp(int(env, 'PORT', 3000), 1, 65535),
     logLevel: (str(env, 'LOG_LEVEL', 'info') as LogLevel) ?? 'info',
-    requestBodyLimit: str(env, 'REQUEST_BODY_LIMIT', '128kb'),
+    requestBodyLimit: str(env, 'REQUEST_BODY_LIMIT', '24mb'),
     trustProxy: bool(env, 'TRUST_PROXY', false),
     app: {
       trustUserHeader: bool(env, 'APP_TRUST_USER_HEADER', false),
@@ -561,9 +620,11 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
       provider: 'ollama',
       baseUrl: ollamaProvider.baseUrl,
       model: active.model,
-      modelLabel:
-        str(env, 'OLLAMA_MODEL_LABEL') ||
-        (str(env, 'AI_MODEL_REGISTRY') ? active.label : 'AI assistant'),
+      // A configured registry owns its profile labels; the generic fallback
+      // label applies only when no registry is present.
+      modelLabel: str(env, 'AI_MODEL_REGISTRY')
+        ? active.label
+        : str(env, 'OLLAMA_MODEL_LABEL') || 'AI assistant',
       modelRegistry: registry,
       activeModel: active.model,
       providers,
@@ -599,6 +660,20 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
       maxMessages: clamp(int(env, 'CONVERSATION_MAX_MESSAGES', 200), 2, 2_000),
       retentionDays: clamp(int(env, 'CONVERSATION_RETENTION_DAYS', 30), 1, 3_650),
     },
+    images: {
+      maxBytes: chatImageMaxBytes,
+      maxPerMessage: chatImageMaxPerMessage,
+      maxPerConversation: chatImageMaxPerConversation,
+    },
+    excel: {
+      maxBytes: chatExcelMaxBytes,
+      maxPerMessage: chatExcelMaxPerMessage,
+      maxPerConversation: chatExcelMaxPerConversation,
+      maxRows: clamp(int(env, 'CHAT_EXCEL_MAX_ROWS', 200), 10, 2_000),
+      maxColumns: clamp(int(env, 'CHAT_EXCEL_MAX_COLUMNS', 40), 5, 200),
+      maxCellChars: clamp(int(env, 'CHAT_EXCEL_MAX_CELL_CHARS', 200), 20, 2_000),
+      maxContextChars: clamp(int(env, 'CHAT_EXCEL_MAX_CONTEXT_CHARS', 20_000), 2_000, 100_000),
+    },
     auth: {
       usersFile: path.resolve(str(env, 'USERS_FILE', 'config/users.json')),
       sessionSecret,
@@ -621,6 +696,26 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
       sessionTtlMs: clamp(int(env, 'DEVICE_CONNECTION_SESSION_TTL_MS', 5 * 60 * 1_000), 60_000, 60 * 60 * 1_000),
       lanIp: privateIpv4(str(env, 'DEVICE_CONNECTION_LAN_IP')),
       maxSessionsPerUser: clamp(int(env, 'DEVICE_CONNECTION_MAX_SESSIONS_PER_USER', 3), 1, 10),
+    },
+    financialLeakage: {
+      marginDropWarningPct: clamp(Number(str(env, 'LEAKAGE_MARGIN_DROP_WARNING_PCT', '5')), 0, 100),
+      marginDropHighPct: clamp(Number(str(env, 'LEAKAGE_MARGIN_DROP_HIGH_PCT', '15')), 0, 100),
+      marginDropCriticalPct: clamp(Number(str(env, 'LEAKAGE_MARGIN_DROP_CRITICAL_PCT', '30')), 0, 100),
+      lowMarginWarningPct: clamp(Number(str(env, 'LEAKAGE_LOW_MARGIN_WARNING_PCT', '10')), -100, 100),
+      purchaseIncreaseWarningPct: clamp(Number(str(env, 'LEAKAGE_PURCHASE_INCREASE_WARNING_PCT', '10')), 0, 10_000),
+      purchaseIncreaseHighPct: clamp(Number(str(env, 'LEAKAGE_PURCHASE_INCREASE_HIGH_PCT', '25')), 0, 10_000),
+      purchaseIncreaseCriticalPct: clamp(Number(str(env, 'LEAKAGE_PURCHASE_INCREASE_CRITICAL_PCT', '50')), 0, 10_000),
+      customerLowMarginWarningPct: clamp(Number(str(env, 'LEAKAGE_CUSTOMER_LOW_MARGIN_WARNING_PCT', '10')), -100, 100),
+      customerLowMarginHighPct: clamp(Number(str(env, 'LEAKAGE_CUSTOMER_LOW_MARGIN_HIGH_PCT', '5')), -100, 100),
+      customerLowMarginCriticalPct: clamp(Number(str(env, 'LEAKAGE_CUSTOMER_LOW_MARGIN_CRITICAL_PCT', '0')), -100, 100),
+      customerMinRevenue: clamp(Number(str(env, 'LEAKAGE_CUSTOMER_MIN_REVENUE', '10000')), 0, 1_000_000_000),
+      productionVarianceWarningPct: clamp(Number(str(env, 'LEAKAGE_PRODUCTION_VARIANCE_WARNING_PCT', '5')), 0, 10_000),
+      productionVarianceHighPct: clamp(Number(str(env, 'LEAKAGE_PRODUCTION_VARIANCE_HIGH_PCT', '15')), 0, 10_000),
+      productionVarianceCriticalPct: clamp(Number(str(env, 'LEAKAGE_PRODUCTION_VARIANCE_CRITICAL_PCT', '30')), 0, 10_000),
+      inventorySlowDays: clamp(int(env, 'LEAKAGE_INVENTORY_SLOW_DAYS', 90), 1, 3650),
+      inventoryExposureWarning: clamp(Number(str(env, 'LEAKAGE_INVENTORY_EXPOSURE_WARNING', '10000')), 0, 1_000_000_000_000),
+      inventoryExposureHigh: clamp(Number(str(env, 'LEAKAGE_INVENTORY_EXPOSURE_HIGH', '50000')), 0, 1_000_000_000_000),
+      inventoryExposureCritical: clamp(Number(str(env, 'LEAKAGE_INVENTORY_EXPOSURE_CRITICAL', '150000')), 0, 1_000_000_000_000),
     },
     auditLogFile: str(env, 'AUDIT_LOG_FILE') || undefined,
     warnings,

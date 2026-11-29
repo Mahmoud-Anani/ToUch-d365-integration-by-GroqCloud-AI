@@ -484,6 +484,28 @@ summary:focus-visible {
   background: var(--surface-2);
 }
 
+.model-select {
+  height: 34px;
+  max-width: 170px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.model-select:hover {
+  background: var(--surface-2);
+}
+
+.model-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .icon-moon {
   display: none;
 }
@@ -1202,6 +1224,135 @@ html[dir="rtl"] .message.user .message-body {
 }
 
 .composer textarea::placeholder {
+  color: var(--muted);
+}
+
+.attach-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.attach-btn:hover:not(:disabled) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.attach-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.image-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+
+.image-preview {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.image-preview img,
+.message-images img {
+  display: block;
+  object-fit: cover;
+}
+
+.image-preview img {
+  width: 100%;
+  height: 100%;
+}
+
+.image-preview-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 0 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.message-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.message-images img {
+  width: 132px;
+  height: 132px;
+  max-width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.image-preview.file-preview {
+  width: auto;
+  max-width: 190px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 24px 0 10px;
+}
+
+.file-preview-icon {
+  color: var(--accent);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.file-preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.message-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.message-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.message-file small {
   color: var(--muted);
 }
 
@@ -3821,3 +3972,21 @@ circle.donut-seg:hover {
     margin-inline-start: 0;
   }
 }
+
+
+/* Financial Leakage Detector */
+.leakage-filters { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin: 0 0 16px; }
+.leakage-filters label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text-soft); }
+.leakage-filters input { min-width:150px; padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); }
+.leakage-sections { display:grid; gap:16px; margin-top:16px; }
+.leakage-card .data-table-wrap { margin-top:12px; }
+.leakage-card .data-table tbody tr { cursor:pointer; }
+.leakage-card .data-table tbody tr:hover { background:var(--surface-2); }
+.leakage-limitations { margin:8px 0 0; color:var(--warning); font-size:13px; }
+.severity-badge { display:inline-flex; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+.severity-critical { background:rgba(180,35,24,.12); color:var(--danger); }
+.severity-high { background:rgba(154,98,0,.14); color:var(--warning); }
+.severity-medium { background:rgba(32,58,52,.12); color:var(--brand-secondary); }
+.severity-low { background:rgba(19,122,75,.12); color:var(--success); }
+.leakage-detail-line { margin: 0 0 8px; }
+.leakage-source-pre { max-height:240px; overflow:auto; padding:12px; background:var(--surface-2); border-radius:var(--radius-sm); font-size:12px; white-space:pre-wrap; word-break:break-word; }

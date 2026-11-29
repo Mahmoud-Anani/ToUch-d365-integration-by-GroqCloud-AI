@@ -15,6 +15,7 @@ import { createAuthRouter } from './http/auth-routes';
 import { RateLimiter, chatRateLimitMiddleware, rateLimitMiddleware } from './http/rate-limit';
 import { requestIdMiddleware, sameOriginGuard, securityHeaders } from './http/security';
 import { publicStatus, type AgentStatus } from './ai/status';
+import { publicMessage } from './chat/service';
 import type { PublicConversation } from './chat/types';
 import { findDashboardModule } from './dashboard/modules';
 import { discoverLanIpv4, isPrivateLanIpv4 } from './device-connections/network';
@@ -189,6 +190,14 @@ export function createApp(services: AppServices): Express {
 
   app.use('/api', requireSession);
 
+  // Separate from /api/health: model identifiers stay behind the auth boundary.
+  app.get(
+    '/api/ai/models',
+    asyncHandler(async (req, res) => {
+      res.json({ models: await services.aiModelCatalog() });
+    }),
+  );
+
   app.post('/api/device-connections/sessions', rateLimitMiddleware(deviceCreateLimiter), asyncHandler(async (req, res) => {
     const body = (req.body ?? {}) as { modelId?: unknown; connectionType?: unknown; theme?: unknown };
     if (typeof body.modelId !== 'string' || (body.connectionType !== undefined && body.connectionType !== 'qr-session')) {
@@ -356,10 +365,16 @@ export function createApp(services: AppServices): Express {
         message?: unknown;
         conversationId?: unknown;
         locale?: unknown;
+        images?: unknown;
+        files?: unknown;
+        model?: unknown;
       };
       const prepared = await services.chat.startTurn({
         userId: requireUserId(req),
         message: body.message as string,
+        ...(body.images !== undefined ? { images: body.images } : {}),
+        ...(body.files !== undefined ? { files: body.files } : {}),
+        ...(body.model !== undefined ? { model: body.model } : {}),
         ...(typeof body.conversationId === 'string' ? { conversationId: body.conversationId } : {}),
         ...(body.locale === 'ar' || body.locale === 'en' ? { locale: body.locale } : {}),
       });
@@ -383,6 +398,9 @@ export function createApp(services: AppServices): Express {
         message?: unknown;
         conversationId?: unknown;
         locale?: unknown;
+        images?: unknown;
+        files?: unknown;
+        model?: unknown;
       };
       const controller = new AbortController();
       let finished = false;
@@ -408,13 +426,16 @@ export function createApp(services: AppServices): Express {
         prepared = await services.chat.startTurn({
           userId: requireUserId(req),
           message: body.message as string,
+          ...(body.images !== undefined ? { images: body.images } : {}),
+          ...(body.files !== undefined ? { files: body.files } : {}),
+          ...(body.model !== undefined ? { model: body.model } : {}),
           ...(typeof body.conversationId === 'string' ? { conversationId: body.conversationId } : {}),
           ...(body.locale === 'ar' || body.locale === 'en' ? { locale: body.locale } : {}),
         });
 
         sendEvent(res, 'ready', {
           conversationId: prepared.conversation.id,
-          userMessage: prepared.userMessage,
+          userMessage: publicMessage(prepared.userMessage),
           title: prepared.conversation.title,
           created: prepared.created,
         });
@@ -513,6 +534,21 @@ export function createApp(services: AppServices): Express {
         skip,
       });
       res.json(result);
+    }),
+  );
+
+  app.get(
+    '/api/financial-leakage/dashboard',
+    asyncHandler(async (req, res) => {
+      const filters = {
+        ...(typeof req.query.dateFrom === 'string' ? { dateFrom: req.query.dateFrom } : {}),
+        ...(typeof req.query.dateTo === 'string' ? { dateTo: req.query.dateTo } : {}),
+        ...(typeof req.query.compareDateFrom === 'string' ? { compareDateFrom: req.query.compareDateFrom } : {}),
+        ...(typeof req.query.compareDateTo === 'string' ? { compareDateTo: req.query.compareDateTo } : {}),
+        ...(typeof req.query.company === 'string' ? { company: req.query.company } : {}),
+      };
+      const dashboard = await services.financialLeakage.dashboard(filters);
+      res.json(dashboard);
     }),
   );
 

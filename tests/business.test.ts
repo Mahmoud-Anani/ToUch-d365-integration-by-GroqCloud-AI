@@ -17,6 +17,15 @@ describe('business evidence boundary', () => {
     expect(prompt).toMatch(/STRICTLY PROHIBITED/);
   });
 
+  it('adds spreadsheet handling rules only when a workbook is attached', () => {
+    const withFile = buildSystemPrompt({ maxContextChars: 1_000, hasFiles: true });
+    const withoutFile = buildSystemPrompt({ maxContextChars: 1_000 });
+
+    expect(withFile).toMatch(/Spreadsheet input/);
+    expect(withFile).toMatch(/not verified ERP evidence/);
+    expect(withoutFile).not.toMatch(/Spreadsheet input/);
+  });
+
   it('turns query results into business records without ERP identifiers', () => {
     const evidence = toModelEvidence('queryEntity', {
       entitySet: 'CustomersV3',

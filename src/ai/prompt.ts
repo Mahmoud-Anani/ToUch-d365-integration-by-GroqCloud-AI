@@ -2,6 +2,10 @@ export interface PromptOptions {
   now?: Date;
   locale?: string;
   maxContextChars: number;
+  /** Adds the image-handling contract when the turn carries attachments. */
+  hasImages?: boolean;
+  /** Adds the spreadsheet-handling contract when the turn carries Excel files. */
+  hasFiles?: boolean;
 }
 
 export function buildSystemPrompt(options: PromptOptions): string {
@@ -56,5 +60,25 @@ Internal evidence workflow — never describe these steps or their names to the 
 - If the evidence is flagged partial, explicitly say the conclusion comes from a partial review of available records — even when the result is zero or rankings are shown. Never present partial evidence as a complete result.
 - Request only the minimum detail needed for the decision. Do not repeat a successful lookup.
 - Prior evidence from earlier turns may be stale; re-check it when freshness or a different filter matters.
-- State uncertainty in business terms, not as process detail.`;
+- State uncertainty in business terms, not as process detail.${
+    options.hasImages
+      ? `
+
+ Image input — the user attached one or more images to this message. Read them as visual evidence:
+ - Describe or interpret what is visible in plain business language, including any legible labels, figures or defects, then answer the user's question about it.
+ - Images are not ERP evidence. Never treat numbers read from a photo, screenshot or document as verified business figures; use the read-only data lookup when the question needs live figures.
+ - If the image is unrelated to the question, say so briefly and still answer the text question.
+ - Never claim to have inspected files, systems or records that were not supplied.`
+      : ''
+  }${
+    options.hasFiles
+      ? `
+
+  Spreadsheet input — the user attached spreadsheet file(s); their cell values are included as text in the message:
+  - Read the tabular values as user-provided information and answer directly from the supplied rows and columns.
+  - Do not invent columns, totals, dates or relationships that are not present. If the supplied data is marked as only the first rows/columns, state that the review is limited to the supplied portion.
+  - Spreadsheet figures are not verified ERP evidence. If the question needs live D365 figures, use the read-only data lookup instead of relying on the upload.
+  - Do not expose file paths, workbook internals or raw row dumps unless the user asks for the data; give a concise business interpretation.`
+      : ''
+  }`;
 }

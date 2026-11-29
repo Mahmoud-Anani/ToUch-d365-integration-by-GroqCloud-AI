@@ -6,8 +6,9 @@ import { createApp } from '../src/app';
 import { createRuntime } from '../src/runtime';
 import { attachDeviceConnectionWebSocket } from '../src/device-connections/websocket';
 import type { AppServices } from '../src/runtime';
-import type { AIProvider } from '../src/ai/types';
+import type { AIProvider, AIRequestOptions } from '../src/ai/types';
 import { catalogData, TEST_PASSWORD, testConfig, testLogger } from './helpers';
+import { xlsxDataUrl } from './helpers/xlsx';
 
 function createTestServices(overrides: Record<string, string | undefined> = {}) {
   const config = testConfig({
@@ -185,6 +186,97 @@ describe('HTTP API with mandatory login', () => {
     expect(JSON.stringify(health.body.ai)).not.toMatch(/ollama|d365-local|127\.0\.0\.1|test-model/i);
   });
 
+  it('lists configured local models behind the login boundary', async () => {
+    const registry = JSON.stringify([
+      { model: 'd365-local', label: 'Qwen 3.5 4B + vision', priority: 0 },
+      { model: 'd365-phi', label: 'Phi 4 mini', supportsImages: false, priority: 1 },
+    ]);
+    const app = createApp(createTestServices({ AI_MODEL_REGISTRY: registry, AI_ACTIVE_MODEL: 'd365-local' }));
+
+    await request(app).get('/api/ai/models').expect(401);
+
+    const agent = await signIn(app, 'test');
+    const response = await agent.get('/api/ai/models').expect(200);
+    expect(response.body.models.map((entry: { model: string }) => entry.model)).toEqual([
+      'd365-local',
+      'd365-phi',
+    ]);
+    expect(response.body.models[1]).toMatchObject({
+      label: 'Phi 4 mini',
+      supportsImages: false,
+      active: false,
+    });
+    expect(JSON.stringify(response.body)).not.toMatch(/gguf|Desktop|11434|authorization/i);
+  });
+
+  it('rejects unknown model selections and images for text-only profiles', async () => {
+    const registry = JSON.stringify([
+      { model: 'd365-local', label: 'Qwen 3.5 4B + vision', supportsImages: true, priority: 0 },
+      { model: 'd365-phi', label: 'Phi 4 mini', supportsImages: false, priority: 1 },
+    ]);
+    const app = createApp(createTestServices({ AI_MODEL_REGISTRY: registry, AI_ACTIVE_MODEL: 'd365-local' }));
+    const agent = await signIn(app, 'test');
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const unknown = await agent
+      .post('/api/chat/stream')
+      .send({ message: 'hello', model: 'not-in-registry' })
+      .expect(200);
+    expect(unknown.text).toContain('event: error');
+    expect(unknown.text).toContain('selected AI model is not available');
+
+    const withImage = await agent
+      .post('/api/chat/stream')
+      .send({ message: 'describe this', model: 'd365-phi', images: [{ url: png, name: 'photo.png' }] })
+      .expect(200);
+    expect(withImage.text).toContain('event: error');
+    expect(withImage.text).toContain('does not support images');
+  });
+
+  it('applies the selected profile to every provider call in the turn', async () => {
+    const registry = JSON.stringify([
+      { model: 'd365-local', label: 'Qwen', priority: 0 },
+      {
+        model: 'd365-phi',
+        label: 'Phi',
+        temperature: 0.4,
+        contextWindow: 8192,
+        timeoutMs: 9_000,
+        priority: 1,
+      },
+    ]);
+    const { logger } = testLogger();
+    const seen: AIRequestOptions[] = [];
+    const aiProvider: AIProvider = {
+      name: 'test',
+      model: 'test-model',
+      generateResponse: async (_messages, options) => {
+        seen.push(options ?? {});
+        return { content: 'ok', toolCalls: [] };
+      },
+      generateWithTools: async (_messages, _tools, options) => {
+        seen.push(options ?? {});
+        return { content: 'ok', toolCalls: [] };
+      },
+      processToolResults: () => [],
+    };
+    const services = createRuntime(
+      testConfig({ AI_MODEL_REGISTRY: registry, AI_ACTIVE_MODEL: 'd365-local' }),
+      { aiProvider, initialCatalog: catalogData(), logger },
+    );
+    const agent = await signIn(createApp(services), 'test');
+    const response = await agent.post('/api/chat').send({ message: 'hello', model: 'd365-phi' }).expect(200);
+
+    expect(response.body.message.content).toBe('ok');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0]?.modelOverride).toMatchObject({
+      model: 'd365-phi',
+      temperature: 0.4,
+      contextWindow: 8192,
+      timeoutMs: 9_000,
+    });
+  });
+
   it('isolates conversations per signed-in user', async () => {
     const app = createTestApp();
     const alice = await signIn(app, 'alice');
@@ -234,6 +326,51 @@ describe('HTTP API with mandatory login', () => {
     expect(stream.text).toContain('"content":"ok"');
   });
 
+  it('accepts and rejects chat image attachments over HTTP', async () => {
+    const app = createTestApp();
+    const agent = await signIn(app, 'test');
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const stream = await agent
+      .post('/api/chat/stream')
+      .send({
+        message: 'What is in this image?',
+        images: [{ url: png, name: 'photo.png' }],
+        locale: 'en',
+      })
+      .expect(200)
+      .expect('Content-Type', /text\/event-stream/);
+    expect(stream.text).toContain('event: final');
+    expect(stream.text).toContain('data:image/png;base64');
+    expect(stream.text).toContain('photo.png');
+
+    const rejected = await agent
+      .post('/api/chat/stream')
+      .send({ message: 'hi', images: ['data:image/svg+xml;base64,AAAA'] })
+      .expect(200);
+    expect(rejected.text).toContain('event: error');
+    expect(rejected.text).toContain('Unsupported image');
+  });
+
+  it('accepts and parses an Excel chat attachment over HTTP', async () => {
+    const app = createTestApp();
+    const agent = await signIn(app, 'test');
+    const workbook = await xlsxDataUrl([['Product', 'Stock'], ['Widget', 12]], 'Stock');
+
+    const stream = await agent
+      .post('/api/chat/stream')
+      .send({
+        message: 'Summarize this spreadsheet',
+        files: [{ url: workbook, name: 'stock.xlsx' }],
+        locale: 'en',
+      })
+      .expect(200)
+      .expect('Content-Type', /text\/event-stream/);
+    expect(stream.text).toContain('event: final');
+    expect(stream.text).toContain('stock.xlsx');
+    expect(stream.text).not.toContain('"text"');
+  });
+
   it('lists dashboard modules and serves validated module records', async () => {
     const services = createTestServices();
     const app = createApp(services);
@@ -269,24 +406,25 @@ describe('HTTP API with mandatory login', () => {
 
     const found = await agent
       .get('/api/dashboard/modules/customers/records')
-      .query({ search: 'CONTOSO', top: 10 })
+      .query({ search: 'c-000', top: 10 })
       .expect(200);
     expect(found.body.records).toEqual([
       { CustomerAccount: 'C-0001', OrganizationName: 'Contoso' },
+      { CustomerAccount: 'C-0002', OrganizationName: 'Fabrikam' },
       { CustomerAccount: 'C-0003', OrganizationName: 'contoso retail' },
     ]);
-    expect(found.body.total).toBe(2);
+    expect(found.body.total).toBe(3);
     expect(found.body.columns.map((column: { name: string }) => column.name)).toContain('CustomerAccount');
 
     const paged = await agent
       .get('/api/dashboard/modules/customers/records')
-      .query({ search: 'contoso', top: 1, skip: 1 })
+      .query({ search: 'c-000', top: 1, skip: 1 })
       .expect(200);
     expect(paged.body.records).toEqual([
-      { CustomerAccount: 'C-0003', OrganizationName: 'contoso retail' },
+      { CustomerAccount: 'C-0002', OrganizationName: 'Fabrikam' },
     ]);
-    expect(paged.body.total).toBe(2);
-    expect(paged.body.hasMore).toBe(false);
+    expect(paged.body.total).toBe(3);
+    expect(paged.body.hasMore).toBe(true);
   });
 
   it('returns 404 for an unknown dashboard module', async () => {

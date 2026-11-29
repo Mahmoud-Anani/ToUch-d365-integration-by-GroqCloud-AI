@@ -246,6 +246,40 @@ describe('createConfig', () => {
     expect(config.ai.fallbackEnabled).toBe(false);
   });
 
+  it('keeps registry labels and image capabilities for every selector entry', () => {
+    const registry = [
+      {
+        model: 'd365-local',
+        label: 'Qwen 3.5 4B + vision',
+        supportsImages: true,
+        priority: 0,
+      },
+      {
+        model: 'd365-phi',
+        label: 'Phi 4 mini',
+        supportsImages: false,
+        contextWindow: 8192,
+        priority: 1,
+      },
+    ];
+    const config = createConfig(
+      testEnv({
+        AI_MODEL_REGISTRY: JSON.stringify(registry),
+        AI_ACTIVE_MODEL: 'd365-local',
+        OLLAMA_MODEL_LABEL: 'Generic wrapper',
+      }),
+    );
+
+    expect(config.ai.modelRegistry.map((entry) => entry.model)).toEqual(['d365-local', 'd365-phi']);
+    expect(config.ai.modelRegistry[1]).toMatchObject({
+      label: 'Phi 4 mini',
+      supportsImages: false,
+      supportsTools: true,
+      contextWindow: 8192,
+    });
+    expect(config.ai.modelLabel).toBe('Qwen 3.5 4B + vision');
+  });
+
   it('rejects an active model that is absent or disabled', () => {
     expect(() =>
       createConfig(testEnv({ AI_MODEL_REGISTRY: JSON.stringify([{ model: 'a', enabled: false }]) })),

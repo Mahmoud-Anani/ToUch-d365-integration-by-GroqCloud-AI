@@ -152,7 +152,7 @@ Root-level files such as `QUICK_REFERENCE.md`, `ENHANCEMENT_SUMMARY.md`, `IMPLEM
 
 - **Node.js 20 LTS or newer** and npm.
 - A **Dynamics 365 F&amp;O environment** and an Entra ID app registration with client credentials.
-- **Ollama** running on `127.0.0.1:11434` with the `d365-local` model registered from the included `Modelfile`. No API key or network access is needed.
+- **Ollama** running on `127.0.0.1:11434` with the `d365-local` model registered from the included `Modelfile`. The optional text-only `d365-phi` model is registered from `Modelfile.phi`. No API key or network access is needed.
 - Optional: **mkcert** for trusted local HTTPS when using a phone camera.
 
 ### 1. Install dependencies
@@ -163,14 +163,16 @@ npm ci
 
 ### Register the local model (Ollama)
 
-Install and start Ollama, then register the model from the included `Modelfile`. It points at the existing GGUF file on this machine; Ollama stores blobs by content hash, so registering the name does not duplicate the model.
+Install and start Ollama, then register the model from the included `Modelfile`. It points at the existing language GGUF and its matching vision projector on this machine (see [Image attachments](#image-attachments)); Ollama stores blobs by content hash, so registering the name does not duplicate them.
 
 ```sh
 ollama create d365-local -f Modelfile
+ollama create d365-phi -f Modelfile.phi
 npm run smoke:ollama
+npm run smoke:ollama -- d365-phi
 ```
 
-The assistant talks only to `http://127.0.0.1:11434`. Keep Ollama bound to loopback; no inbound network access or API key is required.
+Both names are listed in `AI_MODEL_REGISTRY` and appear in the model selector in the app's top bar. The choice is saved per browser and sent with each chat request; it never changes the model for other users. The assistant talks only to `http://127.0.0.1:11434`. Keep Ollama bound to loopback; no inbound network access or API key is required.
 
 ### 2. Create the environment file
 
@@ -368,7 +370,7 @@ Configuration is read from `.env` through `dotenv` and validated by `src/config.
 | `NODE_ENV`                 | `development`                                    | Enables production cookie defaults, static caching, and HSTS.                                                             |
 | `LOG_LEVEL`                | `info`                                           | `debug`, `info`, `warn`, or `error`.                                                                                      |
 | `TRUST_PROXY`              | `false`                                          | Trust the first proxy hop for client IP and rate limiting. Enable only behind a trusted proxy.                            |
-| `REQUEST_BODY_LIMIT`       | `128kb`                                          | Express JSON body limit.                                                                                                  |
+| `REQUEST_BODY_LIMIT`       | `24mb`                                           | Express JSON body limit. Must fit base64 chat image and Excel attachments.                                                |
 | `HTTPS_KEY_FILE`           | unset                                            | PEM private key for direct local HTTPS/WSS. Must be paired with the certificate.                                          |
 | `HTTPS_CERT_FILE`          | unset                                            | PEM certificate for direct local HTTPS/WSS. Must be paired with the key.                                                  |
 | `DEVICE_CONNECTION_LAN_IP` | auto-detected                                    | Private IPv4 address used in pairing QR codes. Set it when the laptop has multiple adapters.                              |
@@ -447,9 +449,9 @@ No API key, cloud endpoint, or fallback provider exists. Legacy cloud variables 
 | `AI_PROVIDER`                   | `ollama`                | Informational only; any other value is ignored.                                 |
 | `OLLAMA_BASE_URL`               | `http://127.0.0.1:11434` | Loopback-only Ollama endpoint. Non-loopback URLs are rejected at startup.        |
 | `OLLAMA_MODEL`                  | `d365-local`            | Registered local model name.                                                     |
-| `OLLAMA_MODEL_LABEL`            | `AI assistant`          | Generic label shown in the browser; never a model ID or path.                   |
-| `AI_MODEL_REGISTRY`             | `d365-local`            | Local-only model registry; exactly one active model is allowed.                 |
-| `AI_ACTIVE_MODEL`               | `d365-local`            | Active registry entry; cloud or unknown entries are rejected at startup.        |
+| `OLLAMA_MODEL_LABEL`            | `AI assistant`          | Generic fallback label when no registry is configured; never a model ID or path. |
+| `AI_MODEL_REGISTRY`             | `d365-local`            | Local-only model profiles shown in the selector (1–8); each supports `model`, `label`, `role`, `enabled`, `timeoutMs`, `temperature`, `contextWindow`, `supportsTools`, `supportsImages`, `priority`, `tasks`. |
+| `AI_ACTIVE_MODEL`               | `d365-local`            | Startup registry entry; unknown or disabled entries are rejected at startup.    |
 | `OLLAMA_TIMEOUT`                | `120000` ms             | Per-request timeout; times out with an `AI_UNAVAILABLE` error.                   |
 | `OLLAMA_TEMPERATURE`            | `0.2`                   | Generation temperature.                                                          |
 | `OLLAMA_MAX_COMPLETION_TOKENS`  | `1024`                  | Per-request output cap.                                                          |
@@ -460,7 +462,11 @@ No API key, cloud endpoint, or fallback provider exists. Legacy cloud variables 
 
 Tool calling uses Ollama's native `tools` field. If the model returns tool arguments as JSON in the message body, the provider parses them as a fallback. In both paths only registered tool names are accepted; unknown tools are discarded and never executed by the backend. All tool execution remains read-only. ERP questions cannot be answered without at least one successful data lookup; the agent forces another tool turn if the model tries to answer from assumption.
 
-The model is a Qwen3.5 reasoning GGUF. With `OLLAMA_THINKING=false`, think traces are suppressed and clean answers are returned in `message.content`. A cached `/api/tags` probe (10 seconds) powers the generic availability flag in `GET /api/health`; transient network and HTTP 5xx failures are retried once with no cloud fallback.
+The default model is a Qwen3.5 reasoning GGUF. With `OLLAMA_THINKING=false`, think traces are suppressed and clean answers are returned in `message.content`. The optional `d365-phi` profile uses the Phi-4-mini Q8_0 GGUF; Ollama reports `tools` and `completion` capabilities but no `vision`, so the UI disables image attachments when it is selected and the server rejects image payloads for that profile. A cached `/api/tags` probe (10 seconds) powers the generic availability flag in `GET /api/health` and the per-model availability shown by the authenticated `GET /api/ai/models`; transient network and HTTP 5xx failures are retried once with no cloud fallback.
+
+#### Model selector
+
+The top bar lists every enabled registry profile by its `label`. Selecting one saves the choice in `localStorage` and includes `model` in `/api/chat` and `/api/chat/stream` requests. The server resolves that name against the registry and applies the profile's temperature, timeout, context window and tool capability for the whole turn, including all tool iterations and the final answer. Unknown names are rejected and no provider state is changed globally. Model identifiers are not included in the public `GET /api/health` response.
 
 **Data-sharing note:** prompts and ERP-derived evidence stay on this machine. No configured provider can send them to an external service.
 
@@ -589,7 +595,8 @@ Drill-down is available on the four decision-support cards. Selecting a group re
 - `skip` is capped at 100,000.
 - `search` accepts a single value or multiple values separated by commas, semicolons, pipes, tabs, or new lines.
 - `scan=true` (or `1`) searches only the module's scan fields with exact, case-insensitive matching. It requires a search value.
-- Typed search is case-insensitive substring matching across the module's scan fields plus its configured search field.
+- Typed search is case-insensitive substring matching across the module's record identifiers (its scan fields plus the configured identifier search field).
+- In the dashboard UI, typed search runs automatically once typing pauses; no Search button is required.
 - Scanned URLs also contribute their query values and final path segment, so a QR link can find its record.
 - Search is performed by scanning a bounded set of pages and filtering in memory, because the live D365 integration-map entities reject `contains()`/`startswith()` in this deployment. The scan is bounded by `D365_ANALYTICS_MAX_ROWS` (5,000 by default). Matches beyond that window are not returned, and the response's `total` reflects the bounded scan.
 - Non-search browsing uses normal OData paging and `$count` where available; `total` may be `null` if D365 does not return a count.
@@ -658,6 +665,43 @@ Response:
 ```
 
 `locale` is optional. If supplied, it must be `en` or `ar`; otherwise the assistant follows the question's language.
+
+#### Image attachments
+
+The composer has an **Attach images or Excel files** button. Users can attach up to three PNG, JPEG, WebP, or GIF images (2 MiB each) and/or two Excel workbooks (4 MiB each) with or without a text question, remove them before sending, and see thumbnails/file chips in the chat history after a reload. The browser submits the same chat request with extra `images` and/or `files` arrays of data URLs:
+
+```json
+{
+  "message": "What defect is shown here?",
+  "images": [
+    { "url": "data:image/png;base64,iVBORw0KGgo...", "name": "defect.png" }
+  ],
+  "files": [
+    { "url": "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,UEsDB...", "name": "stock.xlsx" }
+  ]
+}
+```
+
+The server validates the data URL, media type, magic bytes, and size before the turn is stored. Only the raw base64 payload is forwarded to the model in Ollama's `images` field; images never reach D365 or any external endpoint.
+
+> **Vision projector required.** Qwen3.5-4B is a multimodal model, but its language GGUF does not contain the vision encoder. Ollama must load the matching `mmproj` GGUF as a second layer:
+>
+> ```text
+> FROM C:/Users/localadmin/Desktop/ollama/Qwen3.5-4B-Q4_K_M.gguf
+> FROM C:/Users/localadmin/Desktop/ollama/mmproj-F16.gguf
+> ```
+>
+> Rebuild with `ollama create d365-local -f Modelfile`, then confirm `vision` appears under Capabilities in `ollama show d365-local`. Without the projector, image requests fail with `image input is not supported - hint: ... provide the mmproj`. The matching projector is `unsloth/Qwen3.5-4B-GGUF/mmproj-F16.gguf`: 672,423,616 bytes with SHA-256 `cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864`. Delete any partial download before retrying; a complete file must produce that hash. Images are treated as visual context, never as verified ERP evidence.
+
+The `d365-phi` profile has no vision projector. When it is selected, the attachment button accepts only spreadsheets and the server rejects any image payload for that turn.
+
+Tune the limits with `CHAT_IMAGE_MAX_BYTES`, `CHAT_IMAGE_MAX_PER_MESSAGE`, and `CHAT_IMAGE_MAX_PER_CONVERSATION`. `REQUEST_BODY_LIMIT` must be large enough for the base64 payloads.
+
+#### Excel attachments
+
+Excel workbooks (`.xlsx` and `.xlsm`) are parsed on the server with ExcelJS. A bounded text projection of each sheet (up to 200 rows, 40 columns, 200 characters per cell and 20,000 characters per turn by default) is included with the question sent to the model. The original binary workbook is **not** stored in conversation history; history keeps only the filename, size, sheet/row counts and a truncation flag. Spreadsheet figures are user-provided context, not verified D365 evidence.
+
+Tune the projection with `CHAT_EXCEL_MAX_BYTES`, `CHAT_EXCEL_MAX_PER_MESSAGE`, `CHAT_EXCEL_MAX_PER_CONVERSATION`, `CHAT_EXCEL_MAX_ROWS`, `CHAT_EXCEL_MAX_COLUMNS`, `CHAT_EXCEL_MAX_CELL_CHARS`, and `CHAT_EXCEL_MAX_CONTEXT_CHARS`.
 
 ### Streaming
 
@@ -872,7 +916,7 @@ Errors use a consistent shape:
 
 `details` and `retryAfterSeconds` are present only when relevant. Every response includes an `X-Request-Id` header; SSE errors also include the request ID in the event payload. Common codes include `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `CONFIGURATION_ERROR`, `METADATA_UNAVAILABLE`, `D365_UPSTREAM_ERROR`, `AI_UNAVAILABLE`, `AI_RATE_LIMITED`, `AI_QUOTA_EXHAUSTED`, and `INTERNAL_ERROR`.
 
-Request bodies are limited by `REQUEST_BODY_LIMIT` (128 KiB by default). Oversized bodies return `413`; malformed JSON returns `400`.
+Request bodies are limited by `REQUEST_BODY_LIMIT` (24 MiB by default, to allow base64 chat image and Excel attachments). Oversized bodies return `413`; malformed JSON returns `400`.
 
 ### Static and page routes
 
@@ -1072,3 +1116,16 @@ The UI palette uses the public Touch site's coral, charcoal, and sage-green acce
 ---
 
 **Security reminder:** this application can expose business data from Dynamics 365. Treat the `.env` file, `config/users.json`, `data/`, `certs/`, and any provider keys as sensitive. Restrict network access, use trusted HTTPS, keep dependencies patched, and review provider data-processing terms before enabling an AI endpoint.
+
+
+
+
+
+أنصحك تعمل RAG Pipeline تحتوي على:
+1. Microsoft Dynamics 365 F&O Documentation.
+2. D365 Data Entities Metadata.
+3. OData Entity Definitions.
+4. Financial Management Documentation.
+5. Inventory Management Documentation.
+6. Production Control Documentation.
+7. Business Rules الخاصة بشركتك.
