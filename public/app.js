@@ -130,6 +130,12 @@
       suggestion_4_prompt: 'Show open purchase orders for the Touch business.',
       ai_not_configured: 'The AI service is unavailable. Please try again shortly.',
       error_code: 'Error: {code}',
+      error_ai_model: 'The local AI model could not complete this answer. Please try again.',
+      error_connectivity: 'The local AI service is unreachable. Check that Ollama is running.',
+      error_auth: 'ERP authentication failed. Reconnect the ERP account and try again.',
+      error_erp: 'Live ERP data could not be retrieved. Check the ERP connection and try again.',
+      error_evidence: 'Verified ERP evidence was not available for that question. Please rephrase it.',
+      error_retrieval: 'The required business data could not be retrieved. Please try again.',
       offline: 'Offline',
       online: 'Online',
       nav_dashboard: 'Dashboard',
@@ -335,6 +341,12 @@
       suggestion_4_prompt: 'اعرض أوامر الشراء المفتوحة الخاصة بأعمال Touch.',
       ai_not_configured: 'خدمة الذكاء الاصطناعي غير متاحة. يرجى المحاولة مرة أخرى قريبًا.',
       error_code: 'خطأ: {code}',
+      error_ai_model: 'تعذر على النموذج المحلي إكمال هذه الإجابة. يرجى المحاولة مجدداً.',
+      error_connectivity: 'تعذر الوصول إلى خدمة الذكاء الاصطناعي المحلية. تحقق من تشغيل Ollama.',
+      error_auth: 'فشلت مصادقة نظام ERP. أعد ربط حساب ERP وحاول مجدداً.',
+      error_erp: 'تعذر استرجاع بيانات ERP المباشرة. تحقق من اتصال ERP وحاول مجدداً.',
+      error_evidence: 'لم تتوفر أدلة ERP موثّقة لهذا السؤال. يرجى إعادة صياغته.',
+      error_retrieval: 'تعذر استرجاع بيانات الأعمال المطلوبة. يرجى المحاولة مجدداً.',
       offline: 'غير متصل',
       online: 'متصل',
       nav_dashboard: 'لوحة المعلومات',
@@ -640,6 +652,26 @@
       }
     }
     return value;
+  }
+
+  function friendlyApiError(error) {
+    const code = String((error && error.code) || '');
+    const key =
+      code === 'ERP_EVIDENCE_UNAVAILABLE'
+        ? 'error_evidence'
+        : code === 'D365_AUTH_ERROR' || code === 'AI_AUTH_ERROR' || code === 'FORBIDDEN'
+          ? 'error_auth'
+          : code === 'AI_UNAVAILABLE' || code === 'NETWORK'
+            ? 'error_connectivity'
+            : code === 'AI_MODEL_ERROR' || code === 'AI_INVALID_RESPONSE' || code === 'AI_CONTEXT_LENGTH'
+              ? 'error_ai_model'
+              : code === 'D365_UPSTREAM_ERROR' || code === 'METADATA_UNAVAILABLE'
+                ? 'error_erp'
+                : code === 'TOOL_ERROR' || code === 'ERP_EVIDENCE_UNAVAILABLE'
+                  ? 'error_retrieval'
+                  : '';
+    if (key) return t(key);
+    return (error && error.message) || (code ? t('error_code', { code }) : t('failed_answer'));
   }
 
   function escapeHtml(value) {
@@ -3686,9 +3718,7 @@
         sawError = true;
         hideStatus();
         const error = (data && data.error) || {};
-        const message =
-          error.message ||
-          (error.code ? t('error_code', { code: error.code }) : t('failed_answer'));
+        const message = friendlyApiError(error);
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
@@ -3728,7 +3758,7 @@
         const error = (payload && payload.error) || {};
         if (response.status === 401) redirectToLogin();
         throw new ApiError(
-          response.status === 401 ? t('session_expired') : error.message || t('request_failed'),
+          response.status === 401 ? t('session_expired') : friendlyApiError(error),
           response.status,
           error.code,
         );

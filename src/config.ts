@@ -62,6 +62,8 @@ export interface AIConfig {
   maxSchemaFields: number;
   maxGroups: number;
   enableReadOnly: boolean;
+  /** Dev-only structured lifecycle diagnostics; never enabled in production. */
+  diagnosticsEnabled: boolean;
 }
 
 export type AITaskName =
@@ -542,6 +544,11 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
   }
 
   const nodeEnv = str(env, 'NODE_ENV', 'development');
+  const requestedDiagnostics = bool(env, 'AI_DIAGNOSTICS', false);
+  const diagnosticsEnabled = requestedDiagnostics && nodeEnv !== 'production';
+  if (requestedDiagnostics && nodeEnv === 'production') {
+    warnings.push('AI_DIAGNOSTICS is ignored in production.');
+  }
   let sessionSecret = str(env, 'SESSION_SECRET');
   if (!sessionSecret) {
     if (nodeEnv === 'production') {
@@ -652,6 +659,7 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
       maxSchemaFields: clamp(int(env, 'AI_MAX_SCHEMA_FIELDS', 60), 1, 1_000),
       maxGroups: clamp(int(env, 'AI_MAX_GROUPS', 50), 1, 500),
       enableReadOnly: bool(env, 'AI_ENABLE_READ_ONLY', true),
+      diagnosticsEnabled,
     },
     conversations: {
       store: conversationStore === 'memory' ? 'memory' : 'file',

@@ -1,4 +1,4 @@
-import { ValidationError } from '../errors';
+import { AppError, ValidationError } from '../errors';
 import type { AppConfig } from '../config';
 import type { Logger } from '../logger';
 import type { D365Client } from '../d365/client';
@@ -27,6 +27,7 @@ import { friendlyLabel } from './business';
 import { status, type AgentStatus } from './status';
 
 export interface ToolContext {
+  requestId?: string;
   userId: string;
   conversationId?: string;
   toolCallId: string;
@@ -43,6 +44,8 @@ export interface ToolResult {
     fields?: string[];
     rows?: number;
     complete?: boolean;
+    errorCode?: string;
+    errorCategory?: string;
   };
 }
 
@@ -249,6 +252,64 @@ function withTimeout<T>(promise: Promise<T>, ms: number, controller: AbortContro
   });
 }
 
+export type ToolErrorCategory =
+  | 'validation'
+  | 'auth'
+  | 'permission'
+  | 'throttle'
+  | 'timeout'
+  | 'network'
+  | 'odata_query'
+  | 'upstream'
+  | 'tool';
+
+interface ClassifiedToolError {
+  code: string;
+  category: ToolErrorCategory;
+  details: Record<string, unknown>;
+}
+
+/** Classifies upstream failures once so logs and model evidence agree. */
+export function classifyToolError(error: unknown, fallbackCode = 'TOOL_ERROR'): ClassifiedToolError {
+  const appError = error instanceof AppError ? error : undefined;
+  const code =
+    appError?.code ??
+    (error as { code?: string } | null)?.code ??
+    fallbackCode;
+  const rawDetails =
+    appError?.details ?? (error as { details?: Record<string, unknown> } | null)?.details ?? {};
+  const upstreamStatus =
+    typeof rawDetails.upstreamStatus === 'number' ? rawDetails.upstreamStatus : undefined;
+  const reason = typeof rawDetails.reason === 'string' ? rawDetails.reason : undefined;
+  const message = error instanceof Error ? error.message : String(error ?? '');
+
+  let category: ToolErrorCategory = 'tool';
+  if (code === 'D365_AUTH_ERROR' || code === 'AI_AUTH_ERROR' || upstreamStatus === 401) {
+    category = 'auth';
+  } else if (upstreamStatus === 403) {
+    category = 'permission';
+  } else if (upstreamStatus === 429 || code === 'AI_RATE_LIMITED') {
+    category = 'throttle';
+  } else if (reason === 'TIMEOUT' || /timed out|timeout/i.test(message)) {
+    category = 'timeout';
+  } else if (reason === 'NETWORK' || /network|fetch failed|econnreset/i.test(message)) {
+    category = 'network';
+  } else if (upstreamStatus === 400 || code === 'VALIDATION_ERROR') {
+    category = 'odata_query';
+  } else if (code === 'D365_UPSTREAM_ERROR' || code === 'TOOL_ERROR') {
+    category = 'upstream';
+  }
+
+  return {
+    code,
+    category,
+    details: {
+      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+      ...(reason ? { reason } : {}),
+    },
+  };
+}
+
 export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredTool>();
 
@@ -309,6 +370,8 @@ export class ToolRegistry {
         fields: result.meta?.fields,
         rowCount: result.meta?.rows,
         durationMs: Date.now() - started,
+        ...(context.requestId ? { requestId: context.requestId } : {}),
+        metadata: context.requestId ? { requestId: context.requestId } : undefined,
       });
       return result;
     } catch (error) {
@@ -317,12 +380,14 @@ export class ToolRegistry {
           ? error.publicMessage
           : (error as { publicMessage?: string }).publicMessage ||
             'The ERP tool failed to complete the request.';
-      const code = (error as { code?: string }).code ?? 'TOOL_ERROR';
+      const classified = classifyToolError(error);
       this.logger.warn('Tool execution failed', {
         tool: name,
-        errorCode: code,
+        errorCode: classified.code,
+        errorCategory: classified.category,
         errorName: error instanceof Error ? error.name : 'UnknownError',
         durationMs: Date.now() - started,
+        ...(context.requestId ? { requestId: context.requestId } : {}),
       });
       this.logger.audit({
         action: `tool.${name}`,
@@ -330,16 +395,24 @@ export class ToolRegistry {
         userRef: context.userId,
         conversationRef: context.conversationId,
         durationMs: Date.now() - started,
-        errorCode: code,
+        errorCode: classified.code,
+        metadata: {
+          ...(context.requestId ? { requestId: context.requestId } : {}),
+          errorCategory: classified.category,
+          ...classified.details,
+        },
       });
       return {
         isError: true,
         content: {
           error: {
-            code,
+            code: classified.code,
+            category: classified.category,
             message,
+            ...(Object.keys(classified.details).length > 0 ? { details: classified.details } : {}),
           },
         },
+        meta: { errorCode: classified.code, errorCategory: classified.category },
       };
     }
   }

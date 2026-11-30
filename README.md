@@ -64,7 +64,7 @@ The assistant is evidence-bound: it may use tool results from the current turn o
 | AI tools        | Five legacy inspection tools plus eight deterministic domain tools (sales, inventory, returns, period comparison, metrics) |
 | Phone scanning  | QR pairing, authenticated WebSockets, local HTTPS                                       |
 | MCP             | Local stdio server exposing the same five read-only tools                               |
-| Tests           | Vitest, 21 test files, 335 tests, external services mocked                              |
+| Tests           | Vitest, 26 test files, 404 tests, external services mocked                              |
 | License         | ISC, as declared in `package.json`                                                      |
 
 ## Feature highlights
@@ -460,7 +460,7 @@ No API key, cloud endpoint, or fallback provider exists. Legacy cloud variables 
 | `OLLAMA_MAX_PROMPT_CHARS`       | `150000`                | Oversized-prompt protection before any network call.                            |
 | `AI_MAX_TURN_COMPLETION_TOKENS` | `4096`                  | Turn-wide generated-token budget, reserving room for a final answer.            |
 
-Tool calling uses Ollama's native `tools` field. If the model returns tool arguments as JSON in the message body, the provider parses them as a fallback. In both paths only registered tool names are accepted; unknown tools are discarded and never executed by the backend. All tool execution remains read-only. ERP questions cannot be answered without at least one successful data lookup; the agent forces another tool turn if the model tries to answer from assumption.
+Tool calling uses Ollama's native `tools` field. If the model returns tool arguments as JSON in the message body, the provider parses them as a fallback. If native tool calling and structured output both fail, the agent asks for one strict JSON action, validates it against the registered tool schema, and finally falls back to a deterministic read-only domain tool. Only allowlisted names reach the backend; unknown tools and invalid arguments are rejected before execution. A failed or malformed tool call never counts as ERP evidence: the turn ends with a categorized `ERP_EVIDENCE_UNAVAILABLE` error rather than an ungrounded answer. Set `AI_DIAGNOSTICS=true` outside production to emit a request-correlated lifecycle trace covering provider calls, tool decisions, tool durations, evidence counts and error categories.
 
 The default model is a Qwen3.5 reasoning GGUF. With `OLLAMA_THINKING=false`, think traces are suppressed and clean answers are returned in `message.content`. The optional `d365-phi` profile uses the Phi-4-mini Q8_0 GGUF; Ollama reports `tools` and `completion` capabilities but no `vision`, so the UI disables image attachments when it is selected and the server rejects image payloads for that profile. A cached `/api/tags` probe (10 seconds) powers the generic availability flag in `GET /api/health` and the per-model availability shown by the authenticated `GET /api/ai/models`; transient network and HTTP 5xx failures are retried once with no cloud fallback.
 
@@ -482,6 +482,7 @@ The top bar lists every enabled registry profile by its `label`. Selecting one s
 | `AI_MAX_SCHEMA_FIELDS`    | `60`    | Default number of schema fields returned to the model.                   |
 | `AI_MAX_GROUPS`           | `50`    | Maximum analytics groups.                                                |
 | `AI_ENABLE_READ_ONLY`     | `true`  | Setting this to `false` is ignored; the application is always read-only. |
+| `AI_DIAGNOSTICS`          | `false` | Dev-only structured lifecycle trace; ignored in production.              |
 
 ### Conversations and audit
 
@@ -983,13 +984,14 @@ What the suite covers includes:
 - query selection, filter parsing, policy checks, and parameter limits
 - bounded pagination and analytics
 - agent tool execution, budgets, and failure behavior
+- T1–T11 ERP evidence lifecycle acceptance, including categorized failures and evidence integrity
 - conversation lifecycle and persistence
 - dashboard overview, breakdowns, drill-down, and records search
 - device pairing, scan limits, and session behavior
 - local Ollama request mapping, tool-call validation, error handling, prompt-size limits, and status reporting
 - mandatory-login HTTP routes and configuration validation
 
-The repository contains **16 test files** under `tests/`, plus fixtures and helpers.
+The repository contains **26 test files** under `tests/`, plus fixtures and helpers.
 
 Optional live smoke checks require a running local Ollama daemon and a configured `.env`; the D365 check additionally requires ERP access:
 

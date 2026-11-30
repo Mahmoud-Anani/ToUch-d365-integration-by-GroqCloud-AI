@@ -50,6 +50,8 @@ export interface PreparedTurn {
   userMessage: ChatMessageRecord;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   question: string;
+  /** Original user wording used for intent routing; excludes file/image text. */
+  intentQuestion: string;
   images: string[];
   files: ChatExcelFile[];
   dataContext: DataContextEntry[];
@@ -421,6 +423,7 @@ export class ChatService {
       userMessage,
       history,
       question: modelQuestion,
+      intentQuestion: question,
       images: toModelImages(images) ?? [],
       files,
       dataContext: conversation.dataContext ?? [],
@@ -439,6 +442,7 @@ export class ChatService {
   ): Promise<AgentResult> {
     return this.agent.run({
       question: prepared.question,
+      intentQuestion: prepared.intentQuestion,
       images: prepared.images,
       hasFiles: prepared.files.length > 0,
       history: prepared.history,

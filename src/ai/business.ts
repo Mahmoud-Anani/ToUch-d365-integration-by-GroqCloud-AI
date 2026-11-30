@@ -93,15 +93,26 @@ function safeNotes(notes: unknown): string[] | undefined {
 function errorEvidence(error: unknown): Record<string, unknown> {
   const record = asRecord(error) ?? { message: error };
   const message = typeof record.message === 'string' ? record.message : '';
+  const category = typeof record.category === 'string' ? record.category : '';
   const missing =
+    category === 'odata_query' ||
+    category === 'validation' ||
     /does not exist|not found|could not be found|no verified|invalid|unsupported|unknown|required/i.test(
       message,
     );
-  return {
-    problem: missing
-      ? 'That business information is not available in the requested form. Use broader business terms or a different measure.'
-      : 'The business information could not be retrieved right now. Try a narrower or clearer request.',
-  };
+  const problem =
+    category === 'auth'
+      ? 'The ERP connection could not be authenticated. The business information was not retrieved.'
+      : category === 'permission'
+        ? 'The current ERP access does not allow this information. The business information was not retrieved.'
+        : category === 'throttle'
+          ? 'The ERP source is busy right now. The business information was not retrieved.'
+          : category === 'timeout' || category === 'network'
+            ? 'The ERP source could not be reached in time. The business information was not retrieved.'
+            : missing
+              ? 'That business information is not available in the requested form. Use broader business terms or a different measure.'
+              : 'The business information could not be retrieved right now. Try a narrower or clearer request.';
+  return { problem };
 }
 
 function measureLabel(operation: unknown): string {

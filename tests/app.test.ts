@@ -21,7 +21,25 @@ function createTestServices(overrides: Record<string, string | undefined> = {}) 
     name: 'test',
     model: 'test-model',
     generateResponse: async () => ({ content: 'ok', toolCalls: [] }),
-    generateWithTools: async () => ({ content: 'ok', toolCalls: [] }),
+    // ERP turns must carry evidence. The test model performs a metadata-only
+    // discovery call so the full route → agent → registry path is exercised
+    // without depending on a live D365 tenant.
+    generateWithTools: async (messages) => {
+      const lastUser = [...messages].reverse().find((message) => message.role === 'user');
+      return {
+        content: '',
+        toolCalls: [
+          {
+            id: 'test-discovery',
+            type: 'function',
+            function: {
+              name: 'search_erp_entities',
+              arguments: JSON.stringify({ question: lastUser?.content ?? '' }),
+            },
+          },
+        ],
+      };
+    },
     processToolResults: () => [],
   };
   const services = createRuntime(config, {

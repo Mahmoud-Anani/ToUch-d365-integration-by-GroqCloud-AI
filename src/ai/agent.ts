@@ -1,12 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config';
-import { isAbortError } from '../errors';
+import { EvidenceError, isAbortError } from '../errors';
 import type { Logger } from '../logger';
 import { AttachmentCollector, type Attachment, type DataContextEntry, type SourceReference } from './attachments';
 import { formatBusinessContext, toModelEvidence } from './business';
-import { classifyQuestionIntent, detectListIntent, detectNamedSearchIntent } from './intent';
+import {
+  classifyQuestionIntent,
+  detectListIntent,
+  detectNamedSearchIntent,
+  type ListIntent,
+  type NamedSearchIntent,
+} from './intent';
 import { buildSystemPrompt } from './prompt';
 import { status, TOOL_PHASE, type AgentStatus } from './status';
-import type { ToolRegistry } from './tools';
+import { buildToolActionInstruction, parseToolAction, validateToolArguments } from './tool-actions';
+import type { ToolRegistry, ToolResult } from './tools';
 import type {
   AICompletion,
   AIModelOverride,
@@ -25,6 +33,8 @@ export interface AgentHistoryMessage {
 
 export interface AgentInput {
   question: string;
+  /** Original user wording, before spreadsheet/image text was appended. */
+  intentQuestion?: string;
   /** Raw base64 image payloads for vision-capable local models. */
   images?: string[];
   /** Spreadsheet text is already included in the question; this tunes the prompt contract. */
@@ -58,10 +68,11 @@ export interface AgentResult {
 
 const MAX_TOOL_CALLS_PER_STEP = 4;
 const MAX_HISTORY_MESSAGE_CHARS = 4_000;
+const MAX_FORCED_TOOL_RETRIES = 2;
+const MAX_JSON_ACTION_ATTEMPTS = 2;
+const MAX_TOOL_ARGUMENT_CHARS = 4_000;
 const FALLBACK_MESSAGE =
   'I could not complete the analysis within the allowed time. Please try again, or narrow the period or product.';
-const NO_ERP_EVIDENCE_MESSAGE =
-  'I could not retrieve the required ERP evidence. Please try again.';
 
 function trimContent(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
@@ -164,6 +175,17 @@ function taskForQuestion(question: string): AITask {
   return 'general_question';
 }
 
+function errorCategoryOf(error: unknown): string {
+  const record = asRecord(error) ?? {};
+  const details = asRecord(record.details) ?? {};
+  return (
+    (typeof details.errorCategory === 'string' ? details.errorCategory : undefined) ??
+    (typeof details.reason === 'string' ? details.reason : undefined) ??
+    (typeof record.code === 'string' ? record.code : undefined) ??
+    (typeof record.name === 'string' ? record.name : 'unknown')
+  );
+}
+
 function parseToolArguments(raw: string): { value?: Record<string, unknown>; error?: string } {
   const text = raw.trim();
   if (!text) return { value: {} };
@@ -176,6 +198,74 @@ function parseToolArguments(raw: string): { value?: Record<string, unknown>; err
   } catch {
     return { error: 'Tool arguments were not valid JSON.' };
   }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function hasErrorPayload(content: unknown): boolean {
+  let value = content;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown;
+    } catch {
+      return false;
+    }
+  }
+  const record = asRecord(value);
+  return Boolean(record && ('error' in record || 'problem' in record));
+}
+
+function isEvidenceResult(result: ToolResult | undefined): boolean {
+  return Boolean(result && !result.isError && !hasErrorPayload(result.content));
+}
+
+function deterministicToolCall(
+  question: string,
+  listIntent: ListIntent | undefined,
+  namedSearchIntent: NamedSearchIntent | undefined,
+): { name: string; args: Record<string, unknown> } | undefined {
+  if (listIntent) {
+    return {
+      name: 'list_business_records',
+      args: { question, category: listIntent.category, limit: 50 },
+    };
+  }
+  if (namedSearchIntent) {
+    return {
+      name: 'search_erp_records',
+      args: {
+        question,
+        searchTerm: namedSearchIntent.searchTerm,
+        category: namedSearchIntent.category,
+        limit: 50,
+      },
+    };
+  }
+
+  const text = question.toLowerCase();
+  if (/return|refund|credit\s*note|مرتجع|مرتجعات|ارتجاع|ارجاع|إرجاع/u.test(text)) {
+    return { name: 'get_returns_summary', args: { question } };
+  }
+  if (/stock|inventor|on.hand|availability|مخزون|مستودع|مخازن/u.test(text)) {
+    return { name: 'get_inventory_summary', args: { question } };
+  }
+  if (/customer|client|عميل|عملاء|زبون|زبائن/u.test(text)) {
+    return { name: 'list_business_records', args: { question, category: 'customers', limit: 50 } };
+  }
+  if (/supplier|vendor|مورد|موردين/u.test(text)) {
+    return { name: 'list_business_records', args: { question, category: 'suppliers', limit: 50 } };
+  }
+  if (/product|item|منتج|منتجات|صنف|أصناف/u.test(text)) {
+    return { name: 'list_business_records', args: { question, category: 'products', limit: 50 } };
+  }
+  if (/sale|revenue|order|invoice|مبيعات|فاتورة|فاتور/u.test(text)) {
+    return { name: 'get_sales_summary', args: { question } };
+  }
+  return undefined;
 }
 
 function safeEmit(
@@ -204,6 +294,8 @@ export class Agent {
 
   async run(input: AgentInput): Promise<AgentResult> {
     const started = Date.now();
+    const requestId = randomUUID();
+    const diagnosticsEnabled = this.config.ai.diagnosticsEnabled && this.config.env !== 'production';
     const collector = new AttachmentCollector();
     const toolsUsed = new Set<string>();
     const usage: Required<AIUsage> = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -211,13 +303,72 @@ export class Agent {
     let completionTokensUsed = 0;
     let model = input.modelOverride?.model ?? this.model;
     let providerName = this.provider.primaryProviderName ?? this.provider.name;
-    const task = taskForQuestion(input.question);
+    // Route on the user's own words. Spreadsheet/image text is appended for the
+    // model, but its contents must not silently turn a file question into an
+    // ERP lookup (the file itself is the evidence).
+    const routingQuestion = input.intentQuestion ?? input.question;
+    const task = taskForQuestion(routingQuestion);
     const hasImages = Boolean(input.images && input.images.length > 0);
     const hasFiles = Boolean(input.hasFiles);
     const needsTools =
-      classifyQuestionIntent(input.question, { hasImages, hasFiles }) === 'erp';
+      classifyQuestionIntent(routingQuestion, { hasImages, hasFiles }) === 'erp';
     let iterations = 0;
     let forcedToolRetries = 0;
+    let jsonActionAttempts = 0;
+    let deterministicFallbackUsed = false;
+    let toolAttempts = 0;
+    let evidenceCount = 0;
+    let lastErrorCategory: string | undefined;
+
+    const diag = (
+      component: string,
+      event: string,
+      fields: Record<string, unknown> = {},
+    ): void => {
+      if (!diagnosticsEnabled) return;
+      this.logger.debug('ai.lifecycle', {
+        requestId,
+        component,
+        event,
+        model,
+        needsTools,
+        ...fields,
+      });
+    };
+
+    const callProvider = async <T extends AICompletion>(
+      operation: 'tools' | 'response',
+      invoke: () => Promise<T>,
+      fields: Record<string, unknown> = {},
+    ): Promise<T> => {
+      const callStarted = Date.now();
+      diag('provider', 'request', {
+        status: 'started',
+        operation,
+        durationMs: 0,
+        ...fields,
+      });
+      try {
+        const completion = await invoke();
+        diag('provider', 'response', {
+          status: 'success',
+          operation,
+          durationMs: Date.now() - callStarted,
+          toolCount: completion.toolCalls.length,
+          ...fields,
+        });
+        return completion;
+      } catch (error) {
+        diag('provider', 'response', {
+          status: 'failure',
+          operation,
+          durationMs: Date.now() - callStarted,
+          errorCategory: errorCategoryOf(error),
+          ...fields,
+        });
+        throw error;
+      }
+    };
 
     const addUsage = (completion: AICompletion, requestedMaxTokens: number): void => {
       model = completion.model ?? model;
@@ -279,80 +430,169 @@ export class Agent {
 
     safeEmit(input.emitStatus, status('thinking'));
 
-    const emitToolStatus = (name: string, entitySet?: string): void => {
+    const emitToolStatus = (name: string, entitySet?: string, detail?: string): void => {
       const phase = TOOL_PHASE[name] ?? 'querying_d365';
-      safeEmit(input.emitStatus, status(phase, { tool: name, ...(entitySet ? { entitySet } : {}) }));
+      safeEmit(
+        input.emitStatus,
+        status(phase, {
+          tool: name,
+          ...(entitySet ? { entitySet } : {}),
+          ...(detail ? { detail } : {}),
+        }),
+      );
+    };
+
+    interface ToolOutcome {
+      result?: ToolResult;
+      message: ToolResultMessage;
+    }
+
+    const rejectTool = (
+      call: AIToolCall,
+      code: string,
+      message: string,
+      origin: string,
+    ): ToolOutcome => {
+      toolsUsed.add(call.function.name);
+      toolAttempts += 1;
+      lastErrorCategory = code === 'INVALID_TOOL_ARGUMENTS' ? 'validation' : 'unknown_tool';
+      diag('tool', 'rejected', {
+        status: 'rejected',
+        tool: call.function.name,
+        errorCategory: lastErrorCategory,
+        origin,
+      });
+      this.logger.warn('Tool call rejected', {
+        requestId,
+        tool: call.function.name,
+        code,
+        errorCategory: lastErrorCategory,
+        origin,
+      });
+      return {
+        message: {
+          toolCallId: call.id,
+          name: call.function.name,
+          content: JSON.stringify({ error: { code, message } }),
+        },
+      };
+    };
+
+    const executeToolCall = async (
+      call: AIToolCall,
+      args: Record<string, unknown>,
+      origin: 'preload' | 'model' | 'json_action' | 'deterministic',
+    ): Promise<ToolOutcome> => {
+      const name = call.function.name;
+      const definitions = this.tools.definitions;
+      let validatedArgs = args;
+      if (definitions.length > 0) {
+        const definition = definitions.find((item) => item.function.name === name);
+        if (!definition) {
+          return rejectTool(call, 'UNKNOWN_TOOL', 'That tool is not registered.', origin);
+        }
+        const validation = validateToolArguments(definition, args);
+        if (validation.error || !validation.value) {
+          return rejectTool(
+            call,
+            'INVALID_TOOL_ARGUMENTS',
+            validation.error ?? 'Tool arguments must be a JSON object.',
+            origin,
+          );
+        }
+        validatedArgs = validation.value;
+      }
+
+      toolsUsed.add(name);
+      toolAttempts += 1;
+      const toolStarted = Date.now();
+      emitToolStatus(name);
+      diag('tool', 'started', { status: 'started', tool: name, origin });
+      try {
+        const result = await this.tools.execute(name, validatedArgs, {
+          requestId,
+          userId: input.userId,
+          ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+          toolCallId: call.id,
+          collector,
+          ...(input.signal ? { signal: input.signal } : {}),
+          emitStatus: (update) => safeEmit(input.emitStatus, update),
+        });
+        const successful = isEvidenceResult(result);
+        if (successful) evidenceCount += 1;
+        else lastErrorCategory = result.meta?.errorCategory ?? 'retrieval';
+        emitToolStatus(
+          name,
+          result.meta?.entitySet,
+          result.isError
+            ? 'Tool error'
+            : result.meta?.rows !== undefined
+              ? `${result.meta.rows} row(s)`
+              : undefined,
+        );
+        diag('tool', 'finished', {
+          status: successful ? 'success' : 'failure',
+          tool: name,
+          origin,
+          errorCategory: successful ? undefined : lastErrorCategory,
+          durationMs: Date.now() - toolStarted,
+          ...(result.meta?.rows !== undefined ? { rows: result.meta.rows } : {}),
+        });
+        return {
+          result,
+          message: {
+            toolCallId: call.id,
+            name,
+            content: JSON.stringify(toModelEvidence(name, result.content)),
+          },
+        };
+      } catch (error) {
+        lastErrorCategory = errorCategoryOf(error);
+        diag('tool', 'finished', {
+          status: 'failure',
+          tool: name,
+          origin,
+          errorCategory: lastErrorCategory,
+          durationMs: Date.now() - toolStarted,
+        });
+        this.logger.warn('ERP tool execution failed', {
+          requestId,
+          tool: name,
+          errorCode: lastErrorCategory,
+        });
+        return {
+          message: {
+            toolCallId: call.id,
+            name,
+            content: JSON.stringify({
+              problem: 'The business information could not be retrieved right now.',
+            }),
+          },
+        };
+      }
     };
 
     // Plain list questions are deterministic reads of the verified master data
     // source. Pre-load the evidence instead of letting a small model invent a
     // search term or pick an invoice table, then let it answer from real rows.
-    const listIntent = needsTools ? detectListIntent(input.question) : undefined;
+    const listIntent = needsTools ? detectListIntent(routingQuestion) : undefined;
     if (listIntent) {
+      const args = { question: input.question, category: listIntent.category, limit: 50 };
       const call: AIToolCall = {
         id: 'forced-list-1',
         type: 'function',
-        function: {
-          name: 'list_business_records',
-          arguments: JSON.stringify({ question: input.question, category: listIntent.category, limit: 50 }),
-        },
+        function: { name: 'list_business_records', arguments: JSON.stringify(args) },
       };
       messages.push({ role: 'assistant', content: null, tool_calls: [call] });
-      toolsUsed.add(call.function.name);
-      emitToolStatus(call.function.name);
-      try {
-        const result = await this.tools.execute(
-          call.function.name,
-          { question: input.question, category: listIntent.category, limit: 50 },
-          {
-            userId: input.userId,
-            ...(input.conversationId ? { conversationId: input.conversationId } : {}),
-            toolCallId: call.id,
-            collector,
-            ...(input.signal ? { signal: input.signal } : {}),
-            emitStatus: (update) => safeEmit(input.emitStatus, update),
-          },
-        );
-        emitToolStatus(call.function.name, result.meta?.entitySet);
-        messages.push(
-          ...this.provider.processToolResults(
-            [call],
-            [
-              {
-                toolCallId: call.id,
-                name: call.function.name,
-                content: JSON.stringify(toModelEvidence(call.function.name, result.content)),
-              },
-            ],
-          ),
-        );
-      } catch (error) {
-        this.logger.warn('Deterministic list retrieval failed', {
-          tool: call.function.name,
-          category: listIntent.category,
-          error: error instanceof Error ? error.name : 'UnknownError',
-        });
-        messages.push(
-          ...this.provider.processToolResults(
-            [call],
-            [
-              {
-                toolCallId: call.id,
-                name: call.function.name,
-                content: JSON.stringify({
-                  problem: 'The supplier, customer or product list could not be retrieved from ERP.',
-                }),
-              },
-            ],
-          ),
-        );
-      }
+      const outcome = await executeToolCall(call, args, 'preload');
+      messages.push(...this.provider.processToolResults([call], [outcome.message]));
     }
 
     // A named product line must be searched by that business term. Without this
     // pre-load a small model can choose the unfiltered list tool and then invent
     // a count of "Touch" products from unrelated master rows.
-    const namedSearchIntent = needsTools && !listIntent ? detectNamedSearchIntent(input.question) : undefined;
+    const namedSearchIntent =
+      needsTools && !listIntent ? detectNamedSearchIntent(routingQuestion) : undefined;
     if (namedSearchIntent) {
       const args = {
         question: input.question,
@@ -366,49 +606,8 @@ export class Agent {
         function: { name: 'search_erp_records', arguments: JSON.stringify(args) },
       };
       messages.push({ role: 'assistant', content: null, tool_calls: [call] });
-      toolsUsed.add(call.function.name);
-      emitToolStatus(call.function.name);
-      try {
-        const result = await this.tools.execute(call.function.name, args, {
-          userId: input.userId,
-          ...(input.conversationId ? { conversationId: input.conversationId } : {}),
-          toolCallId: call.id,
-          collector,
-          ...(input.signal ? { signal: input.signal } : {}),
-          emitStatus: (update) => safeEmit(input.emitStatus, update),
-        });
-        emitToolStatus(call.function.name, result.meta?.entitySet);
-        messages.push(
-          ...this.provider.processToolResults(
-            [call],
-            [
-              {
-                toolCallId: call.id,
-                name: call.function.name,
-                content: JSON.stringify(toModelEvidence(call.function.name, result.content)),
-              },
-            ],
-          ),
-        );
-      } catch (error) {
-        this.logger.warn('Deterministic named-record search failed', {
-          tool: call.function.name,
-          searchTerm: namedSearchIntent.searchTerm,
-          error: error instanceof Error ? error.name : 'UnknownError',
-        });
-        messages.push(
-          ...this.provider.processToolResults(
-            [call],
-            [
-              {
-                toolCallId: call.id,
-                name: call.function.name,
-                content: JSON.stringify({ problem: 'The named product records could not be retrieved from ERP.' }),
-              },
-            ],
-          ),
-        );
-      }
+      const outcome = await executeToolCall(call, args, 'preload');
+      messages.push(...this.provider.processToolResults([call], [outcome.message]));
     }
 
     try {
@@ -434,12 +633,18 @@ export class Agent {
         if (requestMaxTokens <= 0) break;
 
         iterations = step + 1;
-        const completion = await this.provider.generateWithTools(messages, visibleToolDefinitions, {
-          signal: input.signal,
-          maxCompletionTokens: requestMaxTokens,
-          task,
-          ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
-        });
+        const completion = await callProvider(
+          'tools',
+          () =>
+            this.provider.generateWithTools(messages, visibleToolDefinitions, {
+              signal: input.signal,
+              maxCompletionTokens: requestMaxTokens,
+              task,
+              requestId,
+              ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
+            }),
+          { step, toolDefinitions: visibleToolDefinitions.length },
+        );
         // Images belong to the user's original question only. Keep them out of
         // subsequent tool iterations so vision payloads are not resent and the
         // context budget stays bounded. The final synthesis still needs them,
@@ -453,22 +658,91 @@ export class Agent {
         if (completion.toolCalls.length === 0) {
           // A small local model sometimes declines to call a tool and answers
           // from assumption, including fabricated "no data" answers. An ERP
-          // question must never be answered without retrieved evidence.
-          if (needsTools && toolsUsed.size === 0) {
-            if (forcedToolRetries < 2) {
+          // question must never be accepted until at least one backend tool
+          // has actually succeeded.
+          if (needsTools && evidenceCount === 0) {
+            const allowed = new Set(visibleToolDefinitions.map((item) => item.function.name));
+            const action =
+              jsonActionAttempts < MAX_JSON_ACTION_ATTEMPTS
+                ? parseToolAction(completion.content, allowed)
+                : undefined;
+            if (action) {
+              jsonActionAttempts += 1;
+              diag('agent', 'json_tool_action', {
+                status: 'accepted',
+                tool: action.function.name,
+                attempt: jsonActionAttempts,
+              });
+              messages.push({ role: 'assistant', content: null, tool_calls: [action] });
+              const parsed = parseToolArguments(action.function.arguments);
+              const outcome = parsed.error
+                ? rejectTool(action, 'INVALID_TOOL_ARGUMENTS', parsed.error, 'json_action')
+                : await executeToolCall(action, parsed.value ?? {}, 'json_action');
+              messages.push(...this.provider.processToolResults([action], [outcome.message]));
+              continue;
+            }
+
+            if (forcedToolRetries < MAX_FORCED_TOOL_RETRIES) {
               forcedToolRetries += 1;
+              diag('agent', 'tool_call_missing', {
+                status: 'retry',
+                attempt: forcedToolRetries,
+              });
               messages.push({
                 role: 'user',
-                content:
-                  forcedToolRetries === 1
-                    ? 'You must use the appropriate read-only business tool to retrieve real records before answering this question. Do not answer from assumption. Call exactly one tool now.'
-                    : 'Call the tool now. Answering without retrieved ERP evidence is not allowed. If no suitable tool exists, call the record search tool.',
+                content: buildToolActionInstruction(visibleToolDefinitions),
               });
               continue;
             }
-            finalContent = NO_ERP_EVIDENCE_MESSAGE;
-            completed = true;
-            break;
+
+            if (!deterministicFallbackUsed) {
+              const fallback = deterministicToolCall(routingQuestion, listIntent, namedSearchIntent);
+              if (!fallback || (typeof this.tools.has === 'function' && !this.tools.has(fallback.name))) {
+                diag('agent', 'evidence_unavailable', {
+                  status: 'failure',
+                  errorCategory: lastErrorCategory ?? 'no_tool_action',
+                });
+                throw new EvidenceError(undefined, {
+                  requestId,
+                  errorCategory: lastErrorCategory ?? 'no_tool_action',
+                });
+              }
+              const call: AIToolCall = {
+                id: `fallback-${iterations}`,
+                type: 'function',
+                function: { name: fallback.name, arguments: JSON.stringify(fallback.args) },
+              };
+              messages.push({ role: 'assistant', content: null, tool_calls: [call] });
+              const outcome = await executeToolCall(call, fallback.args, 'deterministic');
+              messages.push(...this.provider.processToolResults([call], [outcome.message]));
+              if (!isEvidenceResult(outcome.result)) {
+                diag('agent', 'evidence_unavailable', {
+                  status: 'failure',
+                  tool: fallback.name,
+                  errorCategory: lastErrorCategory ?? 'retrieval',
+                });
+                throw new EvidenceError(undefined, {
+                  requestId,
+                  tool: fallback.name,
+                  errorCategory: lastErrorCategory ?? 'retrieval',
+                });
+              }
+              deterministicFallbackUsed = true;
+              diag('agent', 'deterministic_fallback', {
+                status: 'success',
+                tool: fallback.name,
+              });
+              continue;
+            }
+
+            diag('agent', 'evidence_unavailable', {
+              status: 'failure',
+              errorCategory: lastErrorCategory ?? 'no_tool_action',
+            });
+            throw new EvidenceError(undefined, {
+              requestId,
+              errorCategory: lastErrorCategory ?? 'no_tool_action',
+            });
           }
           finalContent = completion.content.trim();
           completed = true;
@@ -484,58 +758,18 @@ export class Agent {
 
         const results: ToolResultMessage[] = [];
         for (const call of calls) {
-          const name = call.function.name;
-          toolsUsed.add(name);
-          emitToolStatus(name);
-
           const parsed = parseToolArguments(call.function.arguments);
-          if (parsed.error) {
-            this.logger.warn('Malformed tool arguments rejected', {
-              tool: name,
-              code: 'INVALID_TOOL_ARGUMENTS',
-            });
-            results.push({
-              toolCallId: call.id,
-              name,
-              content: JSON.stringify({
-                error: { code: 'INVALID_TOOL_ARGUMENTS', message: parsed.error },
-              }),
-            });
-            continue;
-          }
-
-          const result = await this.tools.execute(name, parsed.value, {
-            userId: input.userId,
-            ...(input.conversationId ? { conversationId: input.conversationId } : {}),
-            toolCallId: call.id,
-            collector,
-            ...(input.signal ? { signal: input.signal } : {}),
-            emitStatus: (update) => safeEmit(input.emitStatus, update),
-          });
-
-          const contentType =
-            result.meta?.entitySet !== undefined
-              ? status(
-                  result.isError ? 'querying_d365' : (TOOL_PHASE[name] ?? 'querying_d365'),
-                  {
-                    tool: name,
-                    entitySet: result.meta.entitySet,
-                    detail: result.isError ? 'Tool error' : `${result.meta.rows ?? 0} row(s)`,
-                  },
+          const outcome = parsed.error
+            ? rejectTool(call, 'INVALID_TOOL_ARGUMENTS', parsed.error, 'model')
+            : call.function.arguments.length > MAX_TOOL_ARGUMENT_CHARS
+              ? rejectTool(
+                  call,
+                  'INVALID_TOOL_ARGUMENTS',
+                  'Tool arguments are too large.',
+                  'model',
                 )
-              : status(TOOL_PHASE[name] ?? 'querying_d365', {
-                  tool: name,
-                  detail: result.isError ? 'Tool error' : undefined,
-                });
-          safeEmit(input.emitStatus, contentType);
-
-          results.push({
-            toolCallId: call.id,
-            name,
-            // Give the model business evidence, not raw ERP metadata. The
-            // collector keeps the full result for audit and memory.
-            content: JSON.stringify(toModelEvidence(name, result.content)),
-          });
+              : await executeToolCall(call, parsed.value ?? {}, 'model');
+          results.push(outcome.message);
         }
 
         messages.push(...this.provider.processToolResults(calls, results));
@@ -564,17 +798,24 @@ export class Agent {
           if (needsTools) {
             messages.push({
               role: 'user',
-              content:
-                'The tool-call budget is exhausted, or the completion-token budget has been reached. Using only the evidence already gathered, provide the best final answer now. State clearly what is partial or unknown. Do not call tools or invent data.',
+              content: deterministicFallbackUsed
+                ? 'Verified ERP evidence has now been gathered. Using only that evidence, provide the best final answer now. State clearly what is partial or unknown. Do not call tools or invent data.'
+                : 'The tool-call budget is exhausted, or the completion-token budget has been reached. Using only the evidence already gathered, provide the best final answer now. State clearly what is partial or unknown. Do not call tools or invent data.',
             });
           }
           attachImagesForFinal();
-          const completion = await this.provider.generateResponse(messages, {
-            signal: input.signal,
-            maxCompletionTokens: Math.min(this.config.ai.maxCompletionTokens, remainingTokens),
-            task: needsTools ? 'data_summarization' : 'general_question',
-            ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
-          });
+          const completion = await callProvider(
+            'response',
+            () =>
+              this.provider.generateResponse(messages, {
+                signal: input.signal,
+                maxCompletionTokens: Math.min(this.config.ai.maxCompletionTokens, remainingTokens),
+                task: needsTools ? 'data_summarization' : 'general_question',
+                requestId,
+                ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
+              }),
+            { reason: deterministicFallbackUsed ? 'deterministic_fallback' : 'budget' },
+          );
           addUsage(completion, Math.min(this.config.ai.maxCompletionTokens, remainingTokens));
           finalContent = completion.content.trim();
           completed = true;
@@ -587,12 +828,18 @@ export class Agent {
         if (remainingTokens > 0) {
           const requestMaxTokens = Math.min(this.config.ai.maxCompletionTokens, remainingTokens);
           attachImagesForFinal();
-          const completion = await this.provider.generateResponse(messages, {
-            signal: input.signal,
-            maxCompletionTokens: requestMaxTokens,
-            task: 'data_summarization',
-            ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
-          });
+          const completion = await callProvider(
+            'response',
+            () =>
+              this.provider.generateResponse(messages, {
+                signal: input.signal,
+                maxCompletionTokens: requestMaxTokens,
+                task: 'data_summarization',
+                requestId,
+                ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
+              }),
+            { reason: 'empty_content' },
+          );
           addUsage(completion, requestMaxTokens);
           finalContent = completion.content.trim();
         }
@@ -602,6 +849,13 @@ export class Agent {
       safeEmit(input.emitStatus, status('completed'));
 
       const durationMs = Date.now() - started;
+      diag('agent', 'turn_complete', {
+        status: 'success',
+        durationMs,
+        iterations,
+        toolAttempts,
+        evidenceCount,
+      });
       this.logger.audit({
         action: 'ai.turn',
         outcome: 'success',
@@ -609,13 +863,17 @@ export class Agent {
         ...(input.conversationId ? { conversationRef: input.conversationId } : {}),
         durationMs,
         metadata: {
+          requestId,
           model,
           provider: providerName,
           task,
           fallbackUsed:
+            deterministicFallbackUsed ||
             providerName !== (this.provider.primaryProviderName ?? this.provider.name),
           iterations,
           tools: [...toolsUsed],
+          toolAttempts,
+          evidenceCount,
           totalTokens: usageSeen ? usage.totalTokens : undefined,
         },
       });
@@ -641,11 +899,19 @@ export class Agent {
         provider: providerName,
         task,
         fallbackUsed:
+          deterministicFallbackUsed ||
           providerName !== (this.provider.primaryProviderName ?? this.provider.name),
         complete: completed,
       };
     } catch (error) {
       if (isAbortError(error)) throw error;
+      const errorCategory = errorCategoryOf(error);
+      diag('agent', 'turn_failed', {
+        status: 'failure',
+        errorCode: (error as { code?: string })?.code ?? 'AI_ERROR',
+        errorCategory,
+        durationMs: Date.now() - started,
+      });
       this.logger.audit({
         action: 'ai.turn',
         outcome: 'failure',
@@ -653,7 +919,15 @@ export class Agent {
         ...(input.conversationId ? { conversationRef: input.conversationId } : {}),
         durationMs: Date.now() - started,
         errorCode: (error as { code?: string }).code ?? 'AI_ERROR',
-        metadata: { model, iterations, tools: [...toolsUsed] },
+        metadata: {
+          requestId,
+          model,
+          iterations,
+          tools: [...toolsUsed],
+          toolAttempts,
+          evidenceCount,
+          ...(errorCategory ? { errorCategory } : {}),
+        },
       });
       throw error;
     }

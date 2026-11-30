@@ -184,6 +184,7 @@ function normalizeToolCalls(
   raw: unknown,
   allowed: Set<string>,
   logger?: Logger,
+  requestId?: string,
 ): AIToolCall[] {
   if (!Array.isArray(raw)) return [];
   const calls: AIToolCall[] = [];
@@ -193,7 +194,10 @@ function normalizeToolCalls(
     if (typeof name !== 'string' || name.length === 0) continue;
     if (!allowed.has(name)) {
       // Only explicitly registered tools may ever reach the backend executor.
-      logger?.warn('Ollama returned an unregistered tool call', { tool: name });
+      logger?.warn('Ollama returned an unregistered tool call', {
+        tool: name,
+        ...(requestId ? { requestId } : {}),
+      });
       continue;
     }
     calls.push({
@@ -506,6 +510,7 @@ export class OllamaProvider implements AIProvider {
       this.stats.failedRequests += 1;
       this.options.logger?.warn('Ollama request failed', {
         errorName: error instanceof Error ? error.name : 'UnknownError',
+        ...(options.requestId ? { requestId: options.requestId } : {}),
       });
       throw new AIProviderError({
         code: 'AI_UNAVAILABLE',
@@ -538,7 +543,10 @@ export class OllamaProvider implements AIProvider {
     const upstream = upstreamError(payload);
     if (response.ok && upstream) {
       // Some runner failures are returned in a 200 body instead of the status line.
-      this.options.logger?.warn('Ollama reported an error in a successful response', { upstream });
+      this.options.logger?.warn('Ollama reported an error in a successful response', {
+        upstream,
+        ...(options.requestId ? { requestId: options.requestId } : {}),
+      });
       this.stats.failedRequests += 1;
       throw new AIProviderError({
         code: 'AI_UNAVAILABLE',
@@ -553,6 +561,7 @@ export class OllamaProvider implements AIProvider {
         status: response.status,
         upstream,
         durationMs: Date.now() - started,
+        ...(options.requestId ? { requestId: options.requestId } : {}),
       });
       if (response.status === 404) {
         this.stats.failedRequests += 1;
@@ -583,6 +592,7 @@ export class OllamaProvider implements AIProvider {
         this.options.logger?.warn('Ollama model is missing image/vision support', {
           status: response.status,
           upstream,
+          ...(options.requestId ? { requestId: options.requestId } : {}),
         });
         this.stats.failedRequests += 1;
         throw new AIProviderError({
@@ -619,7 +629,12 @@ export class OllamaProvider implements AIProvider {
     const content = stripThinking(
       typeof payload.message.content === 'string' ? payload.message.content : '',
     );
-    const nativeCalls = normalizeToolCalls(payload.message.tool_calls, allowed, this.options.logger);
+    const nativeCalls = normalizeToolCalls(
+      payload.message.tool_calls,
+      allowed,
+      this.options.logger,
+      options.requestId,
+    );
     const structured = nativeCalls.length === 0 && allowed.size > 0 && content
       ? extractStructuredToolCalls(content, allowed)
       : undefined;
@@ -648,6 +663,7 @@ export class OllamaProvider implements AIProvider {
       finishReason: typeof payload.done_reason === 'string' ? payload.done_reason : undefined,
       durationMs: Date.now() - started,
       totalTokens: promptTokens + completionTokens,
+      ...(options.requestId ? { requestId: options.requestId } : {}),
     });
 
     return {

@@ -79,6 +79,8 @@ export interface AIRequestOptions {
   disableTools?: boolean;
   /** Selected registry profile for this request; defaults to the startup model. */
   modelOverride?: AIModelOverride;
+  /** Correlates provider logs with the agent's structured lifecycle trace. */
+  requestId?: string;
 }
 
 export interface ToolResultMessage {

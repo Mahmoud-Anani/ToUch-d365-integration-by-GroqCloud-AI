@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'AI_QUOTA_EXHAUSTED'
   | 'AI_CONTEXT_LENGTH'
   | 'AI_INVALID_RESPONSE'
+  | 'ERP_EVIDENCE_UNAVAILABLE'
   | 'TOOL_ERROR'
   | 'CONFLICT'
   | 'INTERNAL_ERROR';
@@ -90,6 +91,24 @@ export class RateLimitError extends AppError {
       retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
     });
     this.name = 'RateLimitError';
+  }
+}
+
+/**
+ * The model did not produce a usable, allowlisted tool action and no verified
+ * ERP evidence was collected. The browser can distinguish this from an ERP
+ * outage, an authentication failure and a local-model failure.
+ */
+export class EvidenceError extends AppError {
+  constructor(message = 'I could not retrieve verified ERP data for that question. Please try again or rephrase it.', details?: Record<string, unknown>) {
+    super({
+      status: 502,
+      code: 'ERP_EVIDENCE_UNAVAILABLE',
+      publicMessage: message,
+      message,
+      details,
+    });
+    this.name = 'EvidenceError';
   }
 }
 

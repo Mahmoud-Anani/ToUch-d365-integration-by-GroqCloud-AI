@@ -34,7 +34,6 @@ import type {
   FinancialLeakageThresholds,
   LeakageIssue,
   LeakageSectionResult,
-  MetricState,
   SourceRecordRef,
 } from './types';
 
@@ -156,7 +155,6 @@ function unavailableSection(id: LeakageSectionResult['id'], title: string, limit
 
 function sectionFromIssues(id: LeakageSectionResult['id'], title: string, issues: LeakageIssue[], details: Record<string, unknown>[], dataSources: LeakageSectionResult['dataSources'], limitations: string[], partial: boolean): LeakageSectionResult {
   const totalExposure = sumAmounts(issues.map((i) => i.financialImpact));
-  const status = issues.length === 0 && limitations.length > 0 ? (partial ? 'partial' : 'ok') : (partial ? 'partial' : 'ok');
   return {
     id,
     title,
