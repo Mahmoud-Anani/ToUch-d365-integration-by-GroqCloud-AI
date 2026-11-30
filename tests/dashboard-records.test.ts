@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardService } from '../src/dashboard/service';
 
-function createRecordsService(rows: Array<Record<string, unknown>>) {
+function createRecordsService(
+  rows: Array<Record<string, unknown>>,
+  browseRows: Array<Record<string, unknown>> = rows,
+) {
   const entity = {
     entitySet: 'CustomersV3',
     properties: [
@@ -26,6 +29,10 @@ function createRecordsService(rows: Array<Record<string, unknown>>) {
     toScanParams: vi.fn(() => ({})),
   };
   const client = {
+    getEntity: vi.fn(async () => ({
+      data: { value: browseRows },
+      count: browseRows.length,
+    })),
     fetchAllPages: vi.fn(async () => ({
       rows,
       pages: 1,
@@ -54,6 +61,28 @@ const ROWS = [
 ];
 
 describe('DashboardService records search', () => {
+  it('shows records immediately when browsing without a search', async () => {
+    const { service, client } = createRecordsService(ROWS);
+
+    const result = await service.records('customers');
+
+    expect(result.records.map((row) => row.CustomerAccount)).toEqual(['C001', 'C002', 'C003']);
+    expect(result.total).toBe(3);
+    expect(result.hasMore).toBe(false);
+    expect(client.fetchAllPages).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a bounded scan when a plain browse page is empty', async () => {
+    const { service, client } = createRecordsService(ROWS, []);
+
+    const result = await service.records('customers', { top: 2 });
+
+    expect(result.records.map((row) => row.CustomerAccount)).toEqual(['C001', 'C002']);
+    expect(result.total).toBe(3);
+    expect(result.hasMore).toBe(true);
+    expect(client.fetchAllPages).toHaveBeenCalledTimes(1);
+  });
+
   it('matches several scanned values in one exact search', async () => {
     const { service } = createRecordsService(ROWS);
 

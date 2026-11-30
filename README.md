@@ -73,7 +73,7 @@ The assistant is evidence-bound: it may use tool results from the current turn o
 - **Mandatory sign-in.** Every application page and API route (except the explicitly public routes listed below) requires a valid session. There is no anonymous dashboard.
 - **Metadata-first queries.** The assistant and dashboard resolve entities and fields against the live D365 metadata catalog before issuing a query. Unknown properties, disallowed entities, and invalid navigation paths are rejected.
 - **35 live breakdowns.** Four decision-support cards focus on sales versus returns; 31 additional cards cover products, customers, vendors, financial transactions, accounts, dimensions, exchange rates, users, and group distribution.
-- **Interactive dashboard.** KPI strip, sortable charts, click-to-drill decision cards, module search, pagination, and per-card failure isolation.
+- **Interactive dashboard.** KPI strip, sortable charts, click-to-drill decision cards, module search, pagination, row selection with Excel export, and per-card failure isolation.
 - **Bilingual and responsive.** English and Arabic, automatic RTL/LTR direction, light and dark themes, responsive layouts, markdown rendering, chart tooltips, and copy actions.
 - **Local-only AI.** A single Ollama model (`d365-local`) runs on the loopback interface. There are no cloud API keys, remote endpoints, or fallback providers. The backend executes only registered read-only tools; the model cannot run arbitrary JS, SQL, shell, or unvalidated OData calls.
 - **Progress, not fake streaming.** `POST /api/chat/stream` sends real execution status over SSE, then the final answer once generation completes. It does not stream partial model tokens.
@@ -370,7 +370,7 @@ Configuration is read from `.env` through `dotenv` and validated by `src/config.
 | `NODE_ENV`                 | `development`                                    | Enables production cookie defaults, static caching, and HSTS.                                                             |
 | `LOG_LEVEL`                | `info`                                           | `debug`, `info`, `warn`, or `error`.                                                                                      |
 | `TRUST_PROXY`              | `false`                                          | Trust the first proxy hop for client IP and rate limiting. Enable only behind a trusted proxy.                            |
-| `REQUEST_BODY_LIMIT`       | `24mb`                                           | Express JSON body limit. Must fit base64 chat image and Excel attachments.                                                |
+| `REQUEST_BODY_LIMIT`       | `128mb`                                          | Express JSON body limit. Must fit base64 chat image and Excel attachments and full-size spreadsheet uploads.              |
 | `HTTPS_KEY_FILE`           | unset                                            | PEM private key for direct local HTTPS/WSS. Must be paired with the certificate.                                          |
 | `HTTPS_CERT_FILE`          | unset                                            | PEM certificate for direct local HTTPS/WSS. Must be paired with the key.                                                  |
 | `DEVICE_CONNECTION_LAN_IP` | auto-detected                                    | Private IPv4 address used in pairing QR codes. Set it when the laptop has multiple adapters.                              |
@@ -601,6 +601,18 @@ Drill-down is available on the four decision-support cards. Selecting a group re
 - Scanned URLs also contribute their query values and final path segment, so a QR link can find its record.
 - Search is performed by scanning a bounded set of pages and filtering in memory, because the live D365 integration-map entities reject `contains()`/`startswith()` in this deployment. The scan is bounded by `D365_ANALYTICS_MAX_ROWS` (5,000 by default). Matches beyond that window are not returned, and the response's `total` reflects the bounded scan.
 - Non-search browsing uses normal OData paging and `$count` where available; `total` may be `null` if D365 does not return a count.
+- If an entity set returns an empty first page for a plain paged GET, the service retries once with the same bounded, server-ordered scan used by search so `/modules/:id` opens with rows immediately.
+- The browser prefetches the routed module's first page during startup and caches browse results for 60 seconds, so rows are already present when the module page first renders. Module cards also prefetch on hover/focus.
+- The UI offers numbered paging, a page-size selector, and checkbox selection that persists while moving between pages. Up to 1,000 selected rows can be exported with **Export Excel**.
+- `POST /api/dashboard/modules/:id/records/export` accepts `{ moduleId, columns, records, search }` and returns a formatted `.xlsx` workbook. Request size is bounded, formula-like text is escaped, and the endpoint requires a signed-in session.
+
+### Uploaded Excel table
+
+- `/spreadsheet` opens a dedicated page for an `.xlsx` or `.xlsm` upload. The first visible sheet with data is used automatically; hidden, empty, and later sheets are skipped and reported in the upload status. The selected sheet is shown in the standard table with paging, exact scan filtering, and checkbox selection.
+- D365-style exports that use prefixed XML, non-standard worksheet paths, missing cell references, or table parts are normalized before parsing, so they upload like ordinary workbooks.
+- Selection is keyed to the original row, so rows hidden by an active scan filter stay selected and changing filters never clears the selection.
+- `POST /api/spreadsheets/upload` parses the workbook; `POST /api/spreadsheets/export` returns only the selected rows. The export keeps the uploaded header row and its exact column order, escapes formula-like text, and requires a signed-in session.
+- Uploads accept workbooks up to 64 MiB and read up to 20,000 rows and 100 columns. The request body limit is 128 MB because JSON carries a base64 copy. The uploaded sheet can also be targeted by the camera scanner and paired phone.
 
 ### Failure behavior
 
@@ -917,7 +929,7 @@ Errors use a consistent shape:
 
 `details` and `retryAfterSeconds` are present only when relevant. Every response includes an `X-Request-Id` header; SSE errors also include the request ID in the event payload. Common codes include `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED`, `CONFIGURATION_ERROR`, `METADATA_UNAVAILABLE`, `D365_UPSTREAM_ERROR`, `AI_UNAVAILABLE`, `AI_RATE_LIMITED`, `AI_QUOTA_EXHAUSTED`, and `INTERNAL_ERROR`.
 
-Request bodies are limited by `REQUEST_BODY_LIMIT` (24 MiB by default, to allow base64 chat image and Excel attachments). Oversized bodies return `413`; malformed JSON returns `400`.
+Request bodies are limited by `REQUEST_BODY_LIMIT` (128 MB by default, to allow base64 chat image and Excel attachments and full-size spreadsheet uploads). Oversized bodies return `413`; malformed JSON returns `400`.
 
 ### Static and page routes
 

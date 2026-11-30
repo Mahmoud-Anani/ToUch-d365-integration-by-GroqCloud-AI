@@ -592,7 +592,7 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
     env: nodeEnv,
     port: clamp(int(env, 'PORT', 3000), 1, 65535),
     logLevel: (str(env, 'LOG_LEVEL', 'info') as LogLevel) ?? 'info',
-    requestBodyLimit: str(env, 'REQUEST_BODY_LIMIT', '24mb'),
+    requestBodyLimit: str(env, 'REQUEST_BODY_LIMIT', '128mb'),
     trustProxy: bool(env, 'TRUST_PROXY', false),
     app: {
       trustUserHeader: bool(env, 'APP_TRUST_USER_HEADER', false),

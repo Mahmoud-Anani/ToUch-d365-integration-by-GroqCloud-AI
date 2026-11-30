@@ -91,6 +91,24 @@
             </svg>
             <span data-i18n="nav_dashboard">Dashboard</span>
           </button>
+          <button class="workspace-link featured" id="spreadsheet-nav" type="button">
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+              <path d="M4 9h16M4 15h16M10 3v18"></path>
+            </svg>
+            <span data-i18n="nav_spreadsheet">Excel table</span>
+            <span class="workspace-link-badge" data-i18n="spreadsheet_nav_badge">Focus</span>
+          </button>
           <!-- Chat nav hidden: dashboard is the primary D365 integration view -->
           <button class="workspace-link" id="chat-nav" type="button" hidden aria-hidden="true">
             <svg
@@ -543,16 +561,142 @@
 
                 <div class="module-table-wrap" id="module-table-wrap" aria-live="polite"></div>
 
-                <div class="module-pager">
-                  <button class="secondary-btn" id="module-prev" type="button" data-i18n="previous">
-                    Previous
-                  </button>
-                  <span class="module-page-info" id="module-page-info"></span>
-                  <button class="secondary-btn" id="module-next" type="button" data-i18n="next">
-                    Next
-                  </button>
+                <div class="module-selection-bar" id="module-selection-bar" hidden>
+                  <span class="selection-count" id="module-selection-count" aria-live="polite"></span>
+                  <div class="selection-actions">
+                    <button class="secondary-btn" id="module-export" type="button" data-i18n="export_selected">
+                      Export Excel
+                    </button>
+                    <button class="text-btn" id="module-selection-clear" type="button" data-i18n="clear_selection">
+                      Clear selection
+                    </button>
+                  </div>
                 </div>
+
+                <nav
+                  class="module-pager"
+                  id="module-pager"
+                  aria-label="Records pagination"
+                  data-i18n-aria="pagination_label"
+                >
+                  <div class="module-pager-summary">
+                    <span class="module-page-info" id="module-page-info"></span>
+                    <label class="module-page-size">
+                      <span data-i18n="page_size_label">Rows per page</span>
+                      <select
+                        id="module-page-size"
+                        aria-label="Rows per page"
+                        data-i18n-aria="page_size_label"
+                      >
+                        <option value="10">10</option>
+                        <option value="25" selected>25</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="module-page-controls" id="module-page-controls"></div>
+                </nav>
               </section>
+        </div>
+
+        <div class="view spreadsheet-view" id="spreadsheet-view" hidden>
+          <section class="module-browser spreadsheet-browser" aria-labelledby="spreadsheet-view-title">
+            <div class="module-browser-head">
+              <div class="module-browser-copy">
+                <span class="module-category" data-i18n="spreadsheet_kicker">EXCEL TABLE</span>
+                <h3 id="spreadsheet-view-title" data-i18n="view_spreadsheet_title">Excel table</h3>
+                <p data-i18n="view_spreadsheet_subtitle">
+                  Upload a single-sheet workbook, scan codes to filter it, then export the selected rows.
+                </p>
+              </div>
+              <span class="module-browser-count" id="spreadsheet-file-name"></span>
+            </div>
+
+            <div class="spreadsheet-upload">
+              <input
+                type="file"
+                id="spreadsheet-file-input"
+                accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
+                hidden
+              />
+              <button class="primary-btn" id="spreadsheet-upload-btn" type="button" data-i18n="spreadsheet_choose_file">
+                Choose Excel file
+              </button>
+              <button class="secondary-btn" id="spreadsheet-replace-btn" type="button" hidden data-i18n="spreadsheet_replace_file">
+                Replace file
+              </button>
+              <span class="spreadsheet-upload-status" id="spreadsheet-upload-status" role="status" aria-live="polite"></span>
+            </div>
+
+            <div class="spreadsheet-controls" id="spreadsheet-controls" hidden>
+              <form class="module-search spreadsheet-search" id="spreadsheet-search" autocomplete="off">
+                <label class="sr-only" for="spreadsheet-search-input" data-i18n="spreadsheet_scan_label">Scanned codes</label>
+                <input
+                  id="spreadsheet-search-input"
+                  type="search"
+                  maxlength="2048"
+                  data-i18n-placeholder="spreadsheet_scan_placeholder"
+                  placeholder="Scanned codes (comma or line separated)…"
+                />
+                <button class="text-btn" id="spreadsheet-scan-clear" type="button" data-i18n="clear_filter">
+                  Clear filter
+                </button>
+              </form>
+              <div class="spreadsheet-scan-row">
+                <label class="spreadsheet-scan-column" for="spreadsheet-scan-column">
+                  <span data-i18n="spreadsheet_scan_column">Scan in</span>
+                  <select id="spreadsheet-scan-column"></select>
+                </label>
+                <button class="secondary-btn scan-open-btn" id="spreadsheet-scan" type="button" data-i18n="scan_code">
+                  Scan a code
+                </button>
+                <button class="secondary-btn scan-open-btn" id="spreadsheet-connect-phone" type="button" data-i18n="connect_phone">
+                  Connect phone
+                </button>
+              </div>
+            </div>
+
+            <div class="module-table-wrap" id="spreadsheet-table-wrap" aria-live="polite"></div>
+
+            <div class="module-selection-bar" id="spreadsheet-selection-bar" hidden>
+              <span class="selection-count" id="spreadsheet-selection-count" aria-live="polite"></span>
+              <div class="selection-actions">
+                <button class="secondary-btn" id="spreadsheet-export" type="button" data-i18n="export_selected">
+                  Export Excel
+                </button>
+                <button class="text-btn" id="spreadsheet-selection-clear" type="button" data-i18n="clear_selection">
+                  Clear selection
+                </button>
+              </div>
+            </div>
+
+            <nav
+              class="module-pager"
+              id="spreadsheet-pager"
+              aria-label="Table pagination"
+              data-i18n-aria="spreadsheet_pagination_label"
+              hidden
+            >
+              <div class="module-pager-summary">
+                <span class="module-page-info" id="spreadsheet-page-info"></span>
+                <label class="module-page-size">
+                  <span data-i18n="page_size_label">Rows per page</span>
+                  <select
+                    id="spreadsheet-page-size"
+                    aria-label="Rows per page"
+                    data-i18n-aria="page_size_label"
+                  >
+                    <option value="10">10</option>
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                  </select>
+                </label>
+              </div>
+              <div class="module-page-controls" id="spreadsheet-page-controls"></div>
+            </nav>
+          </section>
         </div>
 
         <dialog class="scanner-dialog" id="scanner-dialog" aria-labelledby="scanner-title">
@@ -561,7 +705,7 @@
               <div><h2 id="scanner-title">Scan a product or record code</h2><p id="scanner-help">Select the D365 model first.</p></div>
               <button class="icon-btn" id="scan-close" type="button" aria-label="Close scanner">×</button>
             </div>
-            <label for="scan-model">Model</label>
+            <label for="scan-model" id="scan-model-label" data-i18n="scan_model_label">Table or model</label>
             <select id="scan-model"></select>
             <video id="scanner-video" playsinline muted></video>
             <p id="scanner-status" role="status" aria-live="polite">Camera access requires HTTPS on your phone.</p>
@@ -575,7 +719,7 @@
               <div><h2 id="device-dialog-title">Connect a phone</h2><p id="device-dialog-subtitle">Use your phone camera to send QR results here.</p></div>
               <button class="icon-btn" id="device-dialog-close" type="button" aria-label="Close">×</button>
             </header>
-            <label for="device-model" id="device-model-label">D365 model for scanned codes</label>
+            <label for="device-model" id="device-model-label" data-i18n="device_model_label">D365 model for scanned codes</label>
             <select id="device-model"></select>
             <p class="device-instructions" id="device-instructions">Phone A provides the hotspot. Connect the laptop and Phone B to it, then scan this pairing QR with Phone B.</p>
             <div class="pairing-panel" id="pairing-panel" hidden>

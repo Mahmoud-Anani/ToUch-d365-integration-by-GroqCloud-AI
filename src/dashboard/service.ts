@@ -12,6 +12,7 @@ import {
   type LocalizedText,
   type ModuleCategory,
 } from './modules';
+import { buildRecordsWorkbook } from './excel';
 
 export interface ModuleSummary {
   id: string;
@@ -890,11 +891,42 @@ export class DashboardService {
       query.entity.entitySet,
       query.params,
     );
-    const rows = Array.isArray(response.data?.value)
+    let rows = Array.isArray(response.data?.value)
       ? (response.data.value as Record<string, unknown>[])
       : [];
+    let total = typeof response.count === 'number' ? response.count : null;
+    let hasMore =
+      rows.length > 0 &&
+      rows.length === top &&
+      (total === null || skip + rows.length < total);
 
-    const total = typeof response.count === 'number' ? response.count : null;
+    // Some integration-map entity sets return an empty first page for a plain
+    // paged GET even though rows are available. When browsing without a search,
+    // retry once through the same bounded, server-ordered scan used by search
+    // so a module opens with data instead of an empty table.
+    if (rows.length === 0 && skip === 0) {
+      try {
+        const scan = await this.options.client.fetchAllPages(
+          query.entity.entitySet,
+          this.options.queryBuilder.toScanParams(query),
+          {
+            maxRows: Math.max(1, this.options.searchMaxRows),
+            pageSize: Math.max(1, this.options.searchPageSize),
+          },
+        );
+        const scanned = Array.isArray(scan.rows) ? scan.rows : [];
+        if (scanned.length > 0) {
+          rows = scanned.slice(0, top);
+          total = typeof response.count === 'number' && response.count > 0
+            ? response.count
+            : scanned.length;
+          hasMore = total > top;
+        }
+      } catch {
+        // Keep the empty browse response; the module still renders safely.
+      }
+    }
+
     return {
       module: {
         id: module.id,
@@ -907,11 +939,18 @@ export class DashboardService {
       total,
       top,
       skip,
-      hasMore:
-        rows.length > 0 &&
-        rows.length === top &&
-        (total === null || skip + rows.length < total),
+      hasMore,
       generatedAt: new Date().toISOString(),
     };
+  }
+
+  /** Formats the rows selected in the browser as a downloadable .xlsx file. */
+  async exportRecords(id: string, payload: unknown): Promise<Buffer> {
+    const module = findDashboardModule(id);
+    if (!module) throw new NotFoundError('Dashboard module was not found.');
+    return buildRecordsWorkbook(payload, {
+      moduleId: module.id,
+      title: module.title.en || module.title.ar,
+    });
   }
 }

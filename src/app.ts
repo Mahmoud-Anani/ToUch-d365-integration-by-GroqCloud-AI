@@ -19,6 +19,8 @@ import { publicMessage } from './chat/service';
 import type { PublicConversation } from './chat/types';
 import { findDashboardModule } from './dashboard/modules';
 import { discoverLanIpv4, isPrivateLanIpv4 } from './device-connections/network';
+import { UPLOAD_SCAN_MODEL_ID, parseUploadedWorkbook } from './spreadsheet/service';
+import { buildUploadWorkbook } from './spreadsheet/excel';
 
 const VERSION = '2.0.0';
 const MAX_METADATA_QUERY = 200;
@@ -36,6 +38,10 @@ function parsePositiveInt(raw: unknown, fallback: number, max: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value)) return fallback;
   return Math.max(1, Math.min(max, Math.trunc(value)));
+}
+
+function safeDownloadName(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'records';
 }
 
 function requireUserId(req: Request): string {
@@ -176,6 +182,7 @@ export function createApp(services: AppServices): Express {
 
   const devicePublicLimiter = new RateLimiter({ windowMs: 60_000, max: 90 });
   const deviceCreateLimiter = new RateLimiter({ windowMs: 60_000, max: 10 });
+  const spreadsheetUploadLimiter = new RateLimiter({ windowMs: 60_000, max: 15 });
 
   app.post('/api/device-connections/sessions/:id/pair', rateLimitMiddleware(devicePublicLimiter), asyncHandler(async (req, res) => {
     const body = (req.body ?? {}) as { pairingToken?: unknown; deviceLabel?: unknown };
@@ -204,8 +211,11 @@ export function createApp(services: AppServices): Express {
       throw new ValidationError('Select a model for QR pairing.');
     }
     if (!req.secure) throw new ValidationError('Phone camera and WebSocket access require local HTTPS. Configure HTTPS_KEY_FILE and HTTPS_CERT_FILE, then reopen the app over HTTPS.');
-    const module = findDashboardModule(body.modelId);
-    if (!module?.scanFields?.length) throw new ValidationError('The selected D365 model cannot receive scanned codes.');
+    const isUploadedSheet = body.modelId === UPLOAD_SCAN_MODEL_ID;
+    if (!isUploadedSheet) {
+      const module = findDashboardModule(body.modelId);
+      if (!module?.scanFields?.length) throw new ValidationError('The selected D365 model cannot receive scanned codes.');
+    }
     const ownerId = requireUserId(req);
     const requestHost = (req.hostname ?? '').replace(/^\[|\]$/g, '');
     const lanIp = config.deviceConnections.lanIp ?? (isPrivateLanIpv4(requestHost) ? requestHost : discoverLanIpv4());
@@ -537,6 +547,22 @@ export function createApp(services: AppServices): Express {
     }),
   );
 
+  app.post(
+    '/api/dashboard/modules/:id/records/export',
+    asyncHandler(async (req, res) => {
+      const moduleId = pathParam(req, 'id');
+      const workbook = await services.dashboard.exportRecords(moduleId, req.body);
+      const filename = `${safeDownloadName(moduleId)}-records-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(workbook);
+    }),
+  );
+
   app.get(
     '/api/financial-leakage/dashboard',
     asyncHandler(async (req, res) => {
@@ -549,6 +575,33 @@ export function createApp(services: AppServices): Express {
       };
       const dashboard = await services.financialLeakage.dashboard(filters);
       res.json(dashboard);
+    }),
+  );
+
+  app.post(
+    '/api/spreadsheets/upload',
+    rateLimitMiddleware(spreadsheetUploadLimiter),
+    asyncHandler(async (req, res) => {
+      res.json(await parseUploadedWorkbook(req.body));
+    }),
+  );
+
+  app.post(
+    '/api/spreadsheets/export',
+    asyncHandler(async (req, res) => {
+      const workbook = await buildUploadWorkbook(req.body);
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+      const source = typeof body.name === 'string' ? body.name.replace(/\.xls[mx]$/i, '') : 'uploaded-sheet';
+      const filename = `${safeDownloadName(source)}-selected-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(workbook);
     }),
   );
 

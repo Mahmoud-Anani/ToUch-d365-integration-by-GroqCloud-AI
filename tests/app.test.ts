@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import * as ExcelJS from 'exceljs';
 import { createServer } from 'node:http';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/app';
@@ -443,6 +444,80 @@ describe('HTTP API with mandatory login', () => {
     ]);
     expect(paged.body.total).toBe(3);
     expect(paged.body.hasMore).toBe(true);
+  });
+
+  it('exports selected module records as a formatted, escaped Excel workbook', async () => {
+    const app = createTestApp();
+    const agent = await signIn(app, 'test');
+    const payload = {
+      moduleId: 'customers',
+      columns: [
+        { name: 'CustomerAccount', kind: 'string' },
+        { name: 'Amount', kind: 'number' },
+      ],
+      records: [
+        { CustomerAccount: 'C-0001', Amount: 1250.5 },
+        { CustomerAccount: '=HYPERLINK("http://bad")', Amount: 25 },
+      ],
+      search: 'c-000',
+    };
+
+    const exported = await agent
+      .post('/api/dashboard/modules/customers/records/export')
+      .send(payload)
+      .expect(200)
+      .expect('Content-Type', /spreadsheetml\.sheet/)
+      .buffer(true)
+      .parse((res, callback) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+        res.on('end', () => callback(null, Buffer.concat(chunks)));
+        res.on('error', (error: Error) => callback(error, undefined));
+      });
+
+    expect(String(exported.headers['content-disposition'])).toMatch(
+      /^attachment; filename="customers-records-\d{4}-\d{2}-\d{2}\.xlsx"$/,
+    );
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(exported.body as never);
+    const sheet = workbook.worksheets[0]!;
+    expect(sheet.getCell(1, 1).value).toBe('Customer Account');
+    expect(sheet.getCell(1, 2).value).toBe('Amount');
+    expect(sheet.getCell(2, 1).value).toBe('C-0001');
+    expect(sheet.getCell(2, 2).value).toBe(1250.5);
+    expect(sheet.getCell(3, 1).value).toBe(`'=HYPERLINK("http://bad")`);
+    expect(sheet.rowCount).toBe(3);
+    expect(sheet.views[0]?.state).toBe('frozen');
+    expect(sheet.autoFilter).toBeDefined();
+    const info = workbook.getWorksheet('Export info');
+    expect(info?.getCell(3, 2).value).toBe('customers');
+    expect(info?.getCell(7, 2).value).toBe('c-000');
+  });
+
+  it('requires a session and valid selection for record exports', async () => {
+    const app = createTestApp();
+    const payload = {
+      moduleId: 'customers',
+      columns: [{ name: 'CustomerAccount', kind: 'string' }],
+      records: [{ CustomerAccount: 'C-0001' }],
+    };
+
+    await request(app)
+      .post('/api/dashboard/modules/customers/records/export')
+      .send(payload)
+      .expect(401);
+
+    const agent = await signIn(app, 'test');
+    const invalid = await agent
+      .post('/api/dashboard/modules/customers/records/export')
+      .send({ moduleId: 'customers', columns: [], records: [] })
+      .expect(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+
+    await agent
+      .post('/api/dashboard/modules/not-a-module/records/export')
+      .send({ ...payload, moduleId: 'not-a-module' })
+      .expect(404);
   });
 
   it('returns 404 for an unknown dashboard module', async () => {
