@@ -3,11 +3,14 @@
 
   const LS_LANG = 'd365.lang';
   const LS_THEME = 'd365.theme';
+  const LS_MODEL = 'd365.model';
   sessionStorage.removeItem('d365.apiKey');
 
   const I18N = {
     en: {
       skip: 'Skip to message input',
+      scan_code: 'Scan a code',
+      connect_phone: 'Connect phone',
       brand: 'Touch El-Zanouki',
       brand_sub: 'Business intelligence · El-Zenouki Group',
       close_sidebar: 'Close sidebar',
@@ -32,6 +35,12 @@
       read_only_badge: 'READ ONLY',
       erp_source: 'ERP source',
       ai_assistant: 'AI assistant',
+      model_selector_label: 'AI model',
+      model_text_only: 'This model is text-only. Image attachments are disabled.',
+      model_text_only_badge: 'Text only',
+      model_not_available: 'The selected model is not available on this device.',
+      model_unavailable_badge: 'Unavailable',
+      model_switch_failed: 'Could not load the available models.',
       business_catalog: 'Business catalog',
       status_checking: 'Checking…',
       status_configured: 'Configured',
@@ -47,10 +56,20 @@
       message_label: 'Message',
       composer_placeholder: 'Ask about customers, inventory, purchase orders…',
       composer_hint: 'Enter to send · Shift+Enter for a new line',
+      attach_image: 'Attach images or Excel files',
+      image_remove: 'Remove attachment',
+      image_unsupported: 'Only PNG, JPEG, WebP, GIF and Excel .xlsx/.xlsm files are supported.',
+      image_too_large: 'Images must be at most 2 MB; Excel files at most 4 MB.',
+      image_limit: 'You can attach at most 3 images per message.',
+      excel_limit: 'You can attach at most 2 Excel files per message.',
+      attachment_limit: 'You can attach at most 5 files per message.',
+      excel_attachment: 'Spreadsheet',
+      excel_truncated: 'First rows only',
       stop: 'Stop',
       send: 'Send message',
       disclaimer: 'Touch Business Intelligence · Read-only access. Verify important business figures before acting on them.',
       working: 'Working…',
+      thinking: 'Thinking...',
       cancel: 'Cancel',
       confirm: 'Confirm',
       delete: 'Delete',
@@ -89,9 +108,10 @@
       meta_duration: '{s}s',
       meta_tools: 'Tools: {tools}',
       meta_tokens: '{n} tokens',
+      phase_thinking: 'Thinking...',
       phase_understanding: 'Understanding the question',
       phase_searching_entities: 'Finding relevant business data',
-      phase_reading_metadata: 'Checking available business fields',
+      phase_reading_metadata: 'Checking the available business information',
       phase_querying_d365: 'Retrieving business data',
       phase_analyzing_data: 'Analyzing business data',
       phase_preparing_response: 'Preparing the response',
@@ -108,12 +128,22 @@
       suggestion_4_title: 'Purchasing overview',
       suggestion_4_desc: 'Explore open orders and supplier activity',
       suggestion_4_prompt: 'Show open purchase orders for the Touch business.',
-      ai_not_configured: 'The AI provider is not configured on the server. Chat will fail until GROQ_API_KEY is set.',
+      ai_not_configured: 'The AI service is unavailable. Please try again shortly.',
       error_code: 'Error: {code}',
+      error_ai_model: 'The local AI model could not complete this answer. Please try again.',
+      error_connectivity: 'The local AI service is unreachable. Check that Ollama is running.',
+      error_auth: 'ERP authentication failed. Reconnect the ERP account and try again.',
+      error_erp: 'Live ERP data could not be retrieved. Check the ERP connection and try again.',
+      error_evidence: 'Verified ERP evidence was not available for that question. Please rephrase it.',
+      error_retrieval: 'The required business data could not be retrieved. Please try again.',
       offline: 'Offline',
       online: 'Online',
       nav_dashboard: 'Dashboard',
+      nav_spreadsheet: 'Excel table',
+      spreadsheet_nav_badge: 'Focus',
       nav_chat: 'Chat',
+      scan_model_label: 'Table or model',
+      device_model_label: 'Table or D365 model for scanned codes',
       sidebar_label: 'Workspace navigation',
       conversations: 'Conversations',
       view_dashboard_title: 'D365 Integration Dashboard',
@@ -169,11 +199,25 @@
       module_records_unknown: 'Records',
       module_browse: 'Browse',
       module_search_label: 'Search records',
-      module_search_placeholder: 'Search records…',
+      module_search_placeholder: 'Search by record ID (comma or line separated)…',
       search: 'Search',
       clear: 'Clear',
       previous: 'Previous',
       next: 'Next',
+      first: 'First page',
+      last: 'Last page',
+      pagination_label: 'Records pagination',
+      page_size_label: 'Rows per page',
+      page_label: 'Page {n}',
+      select_all_page: 'Select all rows on this page',
+      select_row: 'Select row {n}',
+      selected_count: '{n} selected',
+      export_selected: 'Export Excel',
+      exporting: 'Exporting…',
+      clear_selection: 'Clear selection',
+      export_done: 'Exported {n} rows to Excel.',
+      export_failed: 'The export could not be completed.',
+      export_limit: 'You can export at most {n} rows at a time.',
       page_info: '{from}–{to} of {total}',
       page_info_unknown: '{from}–{to}',
       module_loading: 'Loading records…',
@@ -181,6 +225,31 @@
       module_search_hint: 'Search is not available for this module.',
       module_records_error: 'Records could not be loaded.',
       module_total_unknown: 'Total unavailable',
+      view_spreadsheet_title: 'Excel table',
+      view_spreadsheet_subtitle: 'Upload a workbook, scan codes to filter, select rows, and export them in the original column order.',
+      spreadsheet_kicker: 'SPREADSHEET',
+      spreadsheet_choose_file: 'Choose Excel file',
+      spreadsheet_replace_file: 'Replace file',
+      spreadsheet_upload_hint: 'Upload an .xlsx or .xlsm workbook. The first sheet with data is used automatically; hidden or empty sheets are ignored.',
+      spreadsheet_uploading: 'Reading spreadsheet…',
+      spreadsheet_upload_done: 'Loaded {n} rows from {name}.',
+      spreadsheet_sheet_notice: 'Using sheet "{name}"; {n} other sheet(s) were skipped.',
+      spreadsheet_upload_error: 'The spreadsheet could not be loaded.',
+      spreadsheet_file_type: 'Choose an .xlsx or .xlsm file.',
+      spreadsheet_file_too_large: 'Spreadsheets must be at most 64 MB.',
+      spreadsheet_records: '{n} rows',
+      spreadsheet_truncated: 'Showing only the first rows or columns of the sheet.',
+      spreadsheet_no_table: 'Upload an Excel file first.',
+      spreadsheet_no_rows: 'The sheet has no data rows.',
+      spreadsheet_no_match: 'No rows match the scanned codes.',
+      spreadsheet_scan_label: 'Scanned codes',
+      spreadsheet_scan_placeholder: 'Scanned codes (comma or line separated)…',
+      spreadsheet_scan_column: 'Scan in',
+      spreadsheet_scan_all: 'All columns',
+      spreadsheet_scan_target: 'Uploaded Excel table',
+      spreadsheet_scan_active: 'Matching {n} scanned code(s) by exact value.',
+      spreadsheet_pagination_label: 'Excel table pagination',
+      clear_filter: 'Clear filter',
       close: 'Close',
       sign_out: 'Sign out',
       signed_in_as: 'Signed in as {name}',
@@ -194,6 +263,8 @@
     },
     ar: {
       skip: 'انتقل إلى حقل الرسالة',
+      scan_code: 'مسح رمز',
+      connect_phone: 'توصيل الهاتف',
       brand: 'Touch El-Zanouki',
       brand_sub: 'ذكاء الأعمال · مجموعة الزنوكي',
       close_sidebar: 'إغلاق الشريط الجانبي',
@@ -218,6 +289,12 @@
       read_only_badge: 'للقراءة فقط',
       erp_source: 'مصدر ERP',
       ai_assistant: 'المساعد الذكي',
+      model_selector_label: 'نموذج الذكاء الاصطناعي',
+      model_text_only: 'هذا النموذج يعمل بالنصوص فقط، لذا تم تعطيل إرفاق الصور.',
+      model_text_only_badge: 'نصوص فقط',
+      model_not_available: 'النموذج المحدد غير متاح على هذا الجهاز.',
+      model_unavailable_badge: 'غير متاح',
+      model_switch_failed: 'تعذر تحميل النماذج المتاحة.',
       business_catalog: 'فهرس الأعمال',
       status_checking: 'جارٍ التحقق…',
       status_configured: 'تم الإعداد',
@@ -233,10 +310,20 @@
       message_label: 'الرسالة',
       composer_placeholder: 'اسأل عن العملاء، المخزون، أوامر الشراء…',
       composer_hint: 'Enter للإرسال · Shift+Enter لسطر جديد',
+      attach_image: 'إرفاق صور أو ملفات Excel',
+      image_remove: 'إزالة المرفق',
+      image_unsupported: 'الملفات المدعومة هي PNG و JPEG و WebP و GIF وملفات Excel بصيغة xlsx/xlsm فقط.',
+      image_too_large: 'يجب ألا تتجاوز الصورة 2 ميجابايت وملف Excel 4 ميجابايت.',
+      image_limit: 'يمكنك إرفاق 3 صور كحد أقصى في الرسالة.',
+      excel_limit: 'يمكنك إرفاق ملفي Excel كحد أقصى في الرسالة.',
+      attachment_limit: 'يمكنك إرفاق 5 ملفات كحد أقصى في الرسالة.',
+      excel_attachment: 'جدول بيانات',
+      excel_truncated: 'الصفوف الأولى فقط',
       stop: 'إيقاف',
       send: 'إرسال الرسالة',
       disclaimer: 'ذكاء أعمال Touch · وصول للقراءة فقط. تحقق من الأرقام المهمة قبل اتخاذ أي إجراء.',
       working: 'جارٍ العمل…',
+      thinking: 'جارٍ التفكير...',
       cancel: 'إلغاء',
       confirm: 'تأكيد',
       delete: 'حذف',
@@ -275,9 +362,10 @@
       meta_duration: '{s} ثانية',
       meta_tools: 'الأدوات: {tools}',
       meta_tokens: '{n} رمز',
+      phase_thinking: 'جارٍ التفكير...',
       phase_understanding: 'فهم السؤال',
       phase_searching_entities: 'البحث في بيانات الأعمال المناسبة',
-      phase_reading_metadata: 'التحقق من حقول الأعمال المتاحة',
+      phase_reading_metadata: 'التحقق من معلومات الأعمال المتاحة',
       phase_querying_d365: 'استرجاع بيانات الأعمال',
       phase_analyzing_data: 'تحليل بيانات الأعمال',
       phase_preparing_response: 'إعداد الإجابة',
@@ -294,12 +382,22 @@
       suggestion_4_title: 'نظرة على المشتريات',
       suggestion_4_desc: 'تابع أوامر الشراء المفتوحة وحركة الموردين',
       suggestion_4_prompt: 'اعرض أوامر الشراء المفتوحة الخاصة بأعمال Touch.',
-      ai_not_configured: 'مزود الذكاء الاصطناعي غير مُعد على الخادم. ستفشل المحادثة حتى يتم ضبط GROQ_API_KEY.',
+      ai_not_configured: 'خدمة الذكاء الاصطناعي غير متاحة. يرجى المحاولة مرة أخرى قريبًا.',
       error_code: 'خطأ: {code}',
+      error_ai_model: 'تعذر على النموذج المحلي إكمال هذه الإجابة. يرجى المحاولة مجدداً.',
+      error_connectivity: 'تعذر الوصول إلى خدمة الذكاء الاصطناعي المحلية. تحقق من تشغيل Ollama.',
+      error_auth: 'فشلت مصادقة نظام ERP. أعد ربط حساب ERP وحاول مجدداً.',
+      error_erp: 'تعذر استرجاع بيانات ERP المباشرة. تحقق من اتصال ERP وحاول مجدداً.',
+      error_evidence: 'لم تتوفر أدلة ERP موثّقة لهذا السؤال. يرجى إعادة صياغته.',
+      error_retrieval: 'تعذر استرجاع بيانات الأعمال المطلوبة. يرجى المحاولة مجدداً.',
       offline: 'غير متصل',
       online: 'متصل',
       nav_dashboard: 'لوحة المعلومات',
+      nav_spreadsheet: 'جدول Excel',
+      spreadsheet_nav_badge: 'مميز',
       nav_chat: 'المحادثة',
+      scan_model_label: 'الجدول أو النموذج',
+      device_model_label: 'الجدول أو نموذج D365 للرموز الممسوحة',
       sidebar_label: 'التنقل في مساحة العمل',
       conversations: 'المحادثات',
       view_dashboard_title: 'لوحة تكامل D365',
@@ -355,11 +453,25 @@
       module_records_unknown: 'السجلات',
       module_browse: 'استعراض',
       module_search_label: 'البحث في السجلات',
-      module_search_placeholder: 'ابحث في السجلات…',
+      module_search_placeholder: 'ابحث بمعرّف السجل (مفصولة بفاصلة أو سطر)…',
       search: 'بحث',
       clear: 'مسح',
       previous: 'السابق',
       next: 'التالي',
+      first: 'الصفحة الأولى',
+      last: 'الصفحة الأخيرة',
+      pagination_label: 'ترقيم صفحات السجلات',
+      page_size_label: 'عدد الصفوف في الصفحة',
+      page_label: 'الصفحة {n}',
+      select_all_page: 'تحديد كل الصفوف في هذه الصفحة',
+      select_row: 'تحديد الصف {n}',
+      selected_count: 'تم تحديد {n}',
+      export_selected: 'تصدير إلى Excel',
+      exporting: 'جارٍ التصدير…',
+      clear_selection: 'إلغاء التحديد',
+      export_done: 'تم تصدير {n} صف إلى Excel.',
+      export_failed: 'تعذّر إكمال التصدير.',
+      export_limit: 'يمكنك تصدير {n} صف كحد أقصى في المرة الواحدة.',
       page_info: '{from}–{to} من {total}',
       page_info_unknown: '{from}–{to}',
       module_loading: 'جارٍ تحميل السجلات…',
@@ -367,6 +479,31 @@
       module_search_hint: 'البحث غير متاح لهذه الوحدة.',
       module_records_error: 'تعذر تحميل السجلات.',
       module_total_unknown: 'الإجمالي غير متاح',
+      view_spreadsheet_title: 'جدول Excel',
+      view_spreadsheet_subtitle: 'ارفع ملف جدول، وصفِ الرموز لتصفية البيانات، ثم حدد الصفوف وصدّرها بترتيب الأعمدة الأصلي.',
+      spreadsheet_kicker: 'جدول بيانات',
+      spreadsheet_choose_file: 'اختر ملف Excel',
+      spreadsheet_replace_file: 'استبدال الملف',
+      spreadsheet_upload_hint: 'ارفع ملف .xlsx أو .xlsm. تُستخدم أول ورقة تحتوي بيانات تلقائيًا، وتُتجاهل الأوراق المخفية أو الفارغة.',
+      spreadsheet_uploading: 'جارٍ قراءة الجدول…',
+      spreadsheet_upload_done: 'تم تحميل {n} صف من {name}.',
+      spreadsheet_sheet_notice: 'يتم استخدام الورقة "{name}"؛ تم تخطي {n} ورقة أخرى.',
+      spreadsheet_upload_error: 'تعذّر تحميل الجدول.',
+      spreadsheet_file_type: 'اختر ملف .xlsx أو .xlsm.',
+      spreadsheet_file_too_large: 'يجب ألا يتجاوز حجم الجدول 64 ميغابايت.',
+      spreadsheet_records: '{n} صف',
+      spreadsheet_truncated: 'يُعرض أول الصفوف أو الأعمدة فقط من الورقة.',
+      spreadsheet_no_table: 'ارفع ملف Excel أولاً.',
+      spreadsheet_no_rows: 'لا توجد صفوف بيانات في الورقة.',
+      spreadsheet_no_match: 'لا توجد صفوف مطابقة للرموز الممسوحة.',
+      spreadsheet_scan_label: 'الرموز الممسوحة',
+      spreadsheet_scan_placeholder: 'الرموز الممسوحة (مفصولة بفاصلة أو سطر)…',
+      spreadsheet_scan_column: 'البحث المسح في',
+      spreadsheet_scan_all: 'كل الأعمدة',
+      spreadsheet_scan_target: 'جدول Excel المرفوع',
+      spreadsheet_scan_active: 'تتم مطابقة {n} رمزًا ممسوحًا بالتطابق التام.',
+      spreadsheet_pagination_label: 'ترقيم صفحات جدول Excel',
+      clear_filter: 'إزالة التصفية',
       close: 'إغلاق',
       sign_out: 'تسجيل الخروج',
       signed_in_as: 'مسجل الدخول باسم {name}',
@@ -408,33 +545,130 @@
     current: null,
     sending: false,
     abort: null,
+    pendingAttachments: [],
     statusSteps: [],
     health: null,
+    aiModels: [],
+    aiModel: null,
+    aiModelEntry: null,
     dashboard: {
       overview: null,
       analysis: null,
       modules: null,
+      financialLeakage: null,
+      financialLeakageError: null,
       loading: false,
       loaded: false,
       error: null,
       refreshedAt: null,
+    },
+    leakageFilters: {
+      dateFrom: '',
+      dateTo: '',
+      compareDateFrom: '',
+      compareDateTo: '',
+      company: '',
     },
     activeModule: null,
     records: {
       loading: false,
       error: null,
       search: '',
+      scan: false,
       top: 25,
       skip: 0,
       data: null,
+      selected: new Map(),
+      rowByKey: new Map(),
+      exporting: false,
+    },
+    spreadsheet: {
+      loading: false,
+      error: null,
+      table: null,
+      search: '',
+      scan: false,
+      scanColumn: 'all',
+      top: 25,
+      skip: 0,
+      selected: new Map(),
+      rowByKey: new Map(),
+      exporting: false,
     },
     modal: null,
     modalBusy: false,
     lastFocus: null,
     toastTimer: null,
+    scannerControls: null,
+    scannerGeneration: 0,
+    deviceConnection: null,
+    deviceConnectionEvents: null,
+    deviceCountdownTimer: null,
+    deviceReconnectTimer: null,
+    deviceReconnectDelay: 500,
   };
 
   const $ = (id) => document.getElementById(id);
+
+  let moduleSearchTimer = null;
+  let moduleRecordsRequestId = 0;
+  const MAX_EXPORT_ROWS = 1_000;
+  const SPREADSHEET_MAX_BYTES = 64 * 1024 * 1024;
+  const UPLOAD_SCAN_MODEL_ID = 'uploaded-sheet';
+  const MODULE_CACHE_TTL_MS = 60_000;
+  const MODULE_PRELOAD_CONCURRENCY = 3;
+  const moduleRecordsCache = new Map();
+  const moduleRecordsInFlight = new Map();
+
+  function recordsCacheKey(moduleId, request) {
+    return `${moduleId}|${request.search || ''}|${request.top}|${request.skip}|${request.scan ? '1' : '0'}`;
+  }
+
+  function cachedModuleRecords(moduleId, request) {
+    const key = recordsCacheKey(moduleId, request);
+    const entry = moduleRecordsCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.at > MODULE_CACHE_TTL_MS) {
+      moduleRecordsCache.delete(key);
+      return null;
+    }
+    return entry.data;
+  }
+
+  function rememberModuleRecords(moduleId, request, data) {
+    moduleRecordsCache.set(recordsCacheKey(moduleId, request), { data, at: Date.now() });
+  }
+
+  function freshRecordsState() {
+    return {
+      loading: false,
+      error: null,
+      search: '',
+      scan: false,
+      top: 25,
+      skip: 0,
+      data: null,
+      selected: new Map(),
+      rowByKey: new Map(),
+      exporting: false,
+    };
+  }
+
+  function freshSpreadsheetState() {
+    return {
+      loading: false,
+      error: null,
+      table: null,
+      search: '',
+      scan: false,
+      scanColumn: 'all',
+      top: 25,
+      skip: 0,
+      selected: new Map(),
+      rowByKey: new Map(),
+      exporting: false,
+    };
+  }
 
   const dom = {
     html: document.documentElement,
@@ -445,6 +679,7 @@
     sidebarClose: $('sidebar-close'),
     menuToggle: $('menu-toggle'),
     dashboardNav: $('dashboard-nav'),
+    spreadsheetNav: $('spreadsheet-nav'),
     chatNav: $('chat-nav'),
     conversationSection: $('conversation-section'),
     newChat: $('new-chat'),
@@ -465,14 +700,29 @@
     themeToggle: $('theme-toggle'),
     dashboardView: $('dashboard-view'),
     moduleView: $('module-view'),
+    spreadsheetView: $('spreadsheet-view'),
     dashboardScroll: $('dashboard-scroll'),
     dashboardUpdated: $('dashboard-updated'),
     refreshDashboard: $('refresh-dashboard'),
+    dashboardScan: $('dashboard-scan'),
+    dashboardConnectPhone: $('dashboard-connect-phone'),
     dashboardGoChat: $('dashboard-go-chat'),
+    leakageStatus: $('leakage-status'),
+    leakageFilters: $('leakage-filters'),
+    leakageDateFrom: $('leakage-date-from'),
+    leakageDateTo: $('leakage-date-to'),
+    leakageCompareFrom: $('leakage-compare-from'),
+    leakageCompareTo: $('leakage-compare-to'),
+    leakageCompany: $('leakage-company'),
+    leakageApply: $('leakage-apply'),
+    leakageReset: $('leakage-reset'),
+    leakageKpiGrid: $('leakage-kpi-grid'),
+    leakageSections: $('leakage-sections'),
     erpStatus: $('erp-status'),
     erpStatusDot: $('erp-status-dot'),
     aiStatus: $('ai-status'),
     aiStatusDot: $('ai-status-dot'),
+    modelSelect: $('model-select'),
     catalogStatus: $('catalog-status'),
     catalogStatusDot: $('catalog-status-dot'),
     kpiGrid: $('kpi-grid'),
@@ -489,12 +739,37 @@
     moduleBrowserCount: $('module-browser-count'),
     moduleSearch: $('module-search'),
     moduleSearchInput: $('module-search-input'),
-    moduleSearchBtn: $('module-search-btn'),
     moduleSearchClear: $('module-search-clear'),
     moduleTableWrap: $('module-table-wrap'),
-    modulePrev: $('module-prev'),
+    modulePager: $('module-pager'),
     modulePageInfo: $('module-page-info'),
-    moduleNext: $('module-next'),
+    modulePageSize: $('module-page-size'),
+    modulePageControls: $('module-page-controls'),
+    moduleSelectionBar: $('module-selection-bar'),
+    moduleSelectionCount: $('module-selection-count'),
+    moduleExport: $('module-export'),
+    moduleSelectionClear: $('module-selection-clear'),
+    spreadsheetFileInput: $('spreadsheet-file-input'),
+    spreadsheetUploadBtn: $('spreadsheet-upload-btn'),
+    spreadsheetReplaceBtn: $('spreadsheet-replace-btn'),
+    spreadsheetUploadStatus: $('spreadsheet-upload-status'),
+    spreadsheetFileName: $('spreadsheet-file-name'),
+    spreadsheetControls: $('spreadsheet-controls'),
+    spreadsheetSearch: $('spreadsheet-search'),
+    spreadsheetSearchInput: $('spreadsheet-search-input'),
+    spreadsheetScanClear: $('spreadsheet-scan-clear'),
+    spreadsheetScanColumn: $('spreadsheet-scan-column'),
+    spreadsheetScan: $('spreadsheet-scan'),
+    spreadsheetConnectPhone: $('spreadsheet-connect-phone'),
+    spreadsheetTableWrap: $('spreadsheet-table-wrap'),
+    spreadsheetSelectionBar: $('spreadsheet-selection-bar'),
+    spreadsheetSelectionCount: $('spreadsheet-selection-count'),
+    spreadsheetExport: $('spreadsheet-export'),
+    spreadsheetSelectionClear: $('spreadsheet-selection-clear'),
+    spreadsheetPager: $('spreadsheet-pager'),
+    spreadsheetPageInfo: $('spreadsheet-page-info'),
+    spreadsheetPageSize: $('spreadsheet-page-size'),
+    spreadsheetPageControls: $('spreadsheet-page-controls'),
     chatView: $('chat-view'),
     messages: $('messages'),
     empty: $('empty-state'),
@@ -505,6 +780,9 @@
     statusSteps: $('status-steps'),
     composer: $('composer'),
     input: $('message-input'),
+    imageInput: $('image-input'),
+    attach: $('attach-btn'),
+    imagePreviews: $('image-previews'),
     send: $('send-btn'),
     stop: $('stop-btn'),
     charCount: $('char-count'),
@@ -518,6 +796,29 @@
     modalCancel: $('modal-cancel'),
     modalConfirm: $('modal-confirm'),
     toast: $('toast'),
+    moduleConnectPhone: $('module-connect-phone'),
+    scanOpen: $('scan-open'),
+    scannerDialog: $('scanner-dialog'),
+    scanModel: $('scan-model'),
+    scanVideo: $('scanner-video'),
+    scanStatus: $('scanner-status'),
+    scanStart: $('scan-start'),
+    scanClose: $('scan-close'),
+    deviceDialog: $('device-connection-dialog'),
+    deviceDialogClose: $('device-dialog-close'),
+    deviceModel: $('device-model'),
+    deviceInstructions: $('device-instructions'),
+    deviceQr: $('pairing-qr'),
+    devicePairingPanel: $('pairing-panel'),
+    deviceManualLink: $('device-manual-link'),
+    devicePairingUrl: $('device-pairing-url'),
+    deviceStatus: $('device-session-status'),
+    deviceCountdown: $('device-countdown'),
+    deviceLabel: $('device-label'),
+    deviceLatest: $('device-latest'),
+    deviceResult: $('device-result-value'),
+    deviceCancel: $('device-cancel'),
+    deviceStart: $('device-start-session'),
   };
 
   class ApiError extends Error {
@@ -539,6 +840,26 @@
       }
     }
     return value;
+  }
+
+  function friendlyApiError(error) {
+    const code = String((error && error.code) || '');
+    const key =
+      code === 'ERP_EVIDENCE_UNAVAILABLE'
+        ? 'error_evidence'
+        : code === 'D365_AUTH_ERROR' || code === 'AI_AUTH_ERROR' || code === 'FORBIDDEN'
+          ? 'error_auth'
+          : code === 'AI_UNAVAILABLE' || code === 'NETWORK'
+            ? 'error_connectivity'
+            : code === 'AI_MODEL_ERROR' || code === 'AI_INVALID_RESPONSE' || code === 'AI_CONTEXT_LENGTH'
+              ? 'error_ai_model'
+              : code === 'D365_UPSTREAM_ERROR' || code === 'METADATA_UNAVAILABLE'
+                ? 'error_erp'
+                : code === 'TOOL_ERROR' || code === 'ERP_EVIDENCE_UNAVAILABLE'
+                  ? 'error_retrieval'
+                  : '';
+    if (key) return t(key);
+    return (error && error.message) || (code ? t('error_code', { code }) : t('failed_answer'));
   }
 
   function escapeHtml(value) {
@@ -732,7 +1053,6 @@
   function applyLanguage() {
     dom.html.lang = state.lang;
     dom.html.dir = state.lang === 'ar' ? 'rtl' : 'ltr';
-    document.title = `${t('brand')} · ${t(state.view === 'dashboard' ? 'view_dashboard_title' : 'view_chat_title')}`;
     document.querySelectorAll('[data-i18n]').forEach((element) => {
       const key = element.getAttribute('data-i18n');
       if (key) element.textContent = t(key);
@@ -755,6 +1075,7 @@
     updateMetaPill(state.health ? state.health.metadata : null);
     renderAccount();
     renderDashboard();
+    renderSpreadsheet();
     if (state.current && !state.sending && state.view === 'chat') renderConversation(state.current);
   }
 
@@ -762,7 +1083,15 @@
     const moduleTitle = state.view === 'module'
       ? localizedText(moduleDefinition(state.activeModule)?.title) || state.activeModule || t('modules_title')
       : '';
-    document.title = `${t('brand')} · ${state.view === 'dashboard' ? t('view_dashboard_title') : state.view === 'module' ? moduleTitle : t('view_chat_title')}`;
+    const viewTitle =
+      state.view === 'dashboard'
+        ? t('view_dashboard_title')
+        : state.view === 'module'
+          ? moduleTitle
+          : state.view === 'spreadsheet'
+            ? t('view_spreadsheet_title')
+            : t('view_chat_title');
+    document.title = `${t('brand')} · ${viewTitle}`;
     if (state.view === 'dashboard') {
       dom.viewTitle.textContent = t('view_dashboard_title');
       dom.viewSubtitle.textContent = t('view_dashboard_subtitle');
@@ -771,6 +1100,11 @@
     if (state.view === 'module') {
       dom.viewTitle.textContent = moduleTitle;
       dom.viewSubtitle.textContent = localizedText(moduleDefinition(state.activeModule)?.description) || '';
+      return;
+    }
+    if (state.view === 'spreadsheet') {
+      dom.viewTitle.textContent = t('view_spreadsheet_title');
+      dom.viewSubtitle.textContent = t('view_spreadsheet_subtitle');
       return;
     }
     dom.viewTitle.textContent = state.current ? state.current.title : t('view_chat_title');
@@ -856,23 +1190,32 @@
   // --- View switching ------------------------------------------------------
 
   function setView(view, options) {
-    const next = ['chat', 'module'].includes(view) ? view : 'dashboard';
+    const next = ['chat', 'module', 'spreadsheet'].includes(view) ? view : 'dashboard';
     const settings = options || {};
     if (next !== 'module' && state.activeModule) {
+      cancelModuleSearchTimer();
       state.activeModule = null;
-      state.records = { loading: false, error: null, search: '', top: 25, skip: 0, data: null };
+      state.records = freshRecordsState();
       dom.moduleBrowser.hidden = true;
+      dom.moduleSearchInput.value = '';
       if (window.location.pathname.startsWith('/modules/')) window.history.replaceState({}, '', '/');
+    }
+    if (next !== 'spreadsheet' && window.location.pathname === '/spreadsheet') {
+      window.history.replaceState({}, '', '/');
     }
     state.view = next;
     dom.dashboardView.hidden = next !== 'dashboard';
     dom.moduleView.hidden = next !== 'module';
+    dom.spreadsheetView.hidden = next !== 'spreadsheet';
     dom.chatView.hidden = next !== 'chat';
     dom.conversationSection.hidden = next !== 'chat';
     dom.dashboardNav.classList.toggle('active', next === 'dashboard');
+    dom.spreadsheetNav.classList.toggle('active', next === 'spreadsheet');
     dom.chatNav.classList.toggle('active', next === 'chat');
     if (next === 'dashboard') dom.dashboardNav.setAttribute('aria-current', 'page');
     else dom.dashboardNav.removeAttribute('aria-current');
+    if (next === 'spreadsheet') dom.spreadsheetNav.setAttribute('aria-current', 'page');
+    else dom.spreadsheetNav.removeAttribute('aria-current');
     if (next === 'chat') dom.chatNav.setAttribute('aria-current', 'page');
     else dom.chatNav.removeAttribute('aria-current');
     updateViewChrome();
@@ -884,7 +1227,16 @@
       if (!settings.skipFocus) {
         window.requestAnimationFrame(() => dom.input.focus());
       }
+    } else if (next === 'spreadsheet') {
+      renderSpreadsheet();
     }
+  }
+
+  function openSpreadsheet() {
+    if (window.location.pathname !== '/spreadsheet') {
+      window.history.pushState({ view: 'spreadsheet' }, '', '/spreadsheet');
+    }
+    setView('spreadsheet');
   }
 
   // --- Dashboard -----------------------------------------------------------
@@ -964,6 +1316,7 @@
     renderKpis();
     renderDecision();
     renderAnalysis();
+    renderFinancialLeakage();
     renderModules();
     if (state.activeModule) renderModuleBrowser();
   }
@@ -973,6 +1326,137 @@
     note.className = `dashboard-empty${isError ? ' error' : ''}`;
     note.textContent = message;
     return note;
+  }
+
+  function formatMoneyValue(mv) {
+    if (!mv || mv.amount === null || mv.amount === undefined) return t('kpi_unavailable');
+    const amount = Number(mv.amount);
+    const formatted = Number.isFinite(amount) ? amount.toLocaleString(state.lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 2 }) : String(mv.amount);
+    const currency = mv.currency ? ` ${mv.currency}` : '';
+    const suffix = mv.state === 'estimated' ? ` (${t('leakage_estimated')})` : '';
+    return `${formatted}${currency}${suffix}`;
+  }
+
+  function leakageSeverityClass(severity) {
+    const s = String(severity || '').toLowerCase();
+    if (s === 'critical') return 'severity-critical';
+    if (s === 'high') return 'severity-high';
+    if (s === 'medium') return 'severity-medium';
+    return 'severity-low';
+  }
+
+  function renderFinancialLeakage() {
+    if (!dom.leakageKpiGrid || !dom.leakageSections) return;
+    const data = state.dashboard.financialLeakage;
+    const err = state.dashboard.financialLeakageError;
+    dom.leakageKpiGrid.replaceChildren();
+    dom.leakageSections.replaceChildren();
+    if (dom.leakageStatus) dom.leakageStatus.textContent = data ? t('dashboard_updated', { when: formatTimestamp(data.generatedAt) }) : '';
+
+    if (!data) {
+      dom.leakageKpiGrid.append(dashboardNote(err || t('dashboard_loading'), Boolean(err)));
+      return;
+    }
+
+    const k = data.kpis || {};
+    const cards = [
+      { label: t('leakage_kpi_exposure'), value: formatMoneyValue(k.totalIdentifiedExposure), meta: t('leakage_kpi_exposure_meta') },
+      { label: t('leakage_kpi_issues'), value: numberFormat(k.issueCount ?? 0), meta: t('leakage_kpi_issues_meta') },
+      { label: t('leakage_kpi_high_risk'), value: numberFormat(k.highRiskIssueCount ?? 0), meta: t('leakage_kpi_high_risk_meta') },
+      { label: t('leakage_kpi_margin'), value: numberFormat(k.decliningMarginProducts ?? 0), meta: t('leakage_kpi_margin_meta') },
+      { label: t('leakage_kpi_purchase'), value: numberFormat(k.unusualPurchaseCostIncreases ?? 0), meta: t('leakage_kpi_purchase_meta') },
+      { label: t('leakage_kpi_customers'), value: numberFormat(k.lowProfitCustomers ?? 0), meta: t('leakage_kpi_customers_meta') },
+      { label: t('leakage_kpi_production'), value: numberFormat(k.productionCostOverruns ?? 0), meta: t('leakage_kpi_production_meta') },
+      { label: t('leakage_kpi_inventory'), value: numberFormat(k.inefficientInventoryItems ?? 0), meta: t('leakage_kpi_inventory_meta') },
+    ];
+    for (const c of cards) {
+      const card = document.createElement('article');
+      card.className = 'kpi-card';
+      const label = document.createElement('span'); label.className = 'kpi-label'; label.textContent = c.label;
+      const value = document.createElement('strong'); value.className = 'kpi-value'; value.textContent = c.value;
+      const meta = document.createElement('span'); meta.className = 'kpi-meta'; meta.textContent = c.meta;
+      card.append(label, value, meta);
+      dom.leakageKpiGrid.append(card);
+    }
+
+    const sections = data.sections ? Object.values(data.sections) : [];
+    for (const section of sections) {
+      const card = document.createElement('article');
+      card.className = 'analysis-card leakage-card';
+      const head = document.createElement('div'); head.className = 'analysis-card-head';
+      const h = document.createElement('h3'); h.textContent = section.title || section.id;
+      const badge = document.createElement('span'); badge.className = `status-badge status-${section.status || 'ok'}`; badge.textContent = section.status || 'ok';
+      head.append(h, badge);
+      card.append(head);
+
+      const summary = document.createElement('p');
+      summary.className = 'analysis-foot';
+      summary.textContent = `${t('leakage_issues')}: ${numberFormat(section.summary?.issueCount ?? 0)} · ${t('leakage_high_risk')}: ${numberFormat(section.summary?.highRiskCount ?? 0)} · ${t('leakage_exposure')}: ${formatMoneyValue(section.summary?.totalExposure)}`;
+      card.append(summary);
+
+      if (Array.isArray(section.limitations) && section.limitations.length) {
+        const lim = document.createElement('p'); lim.className = 'leakage-limitations';
+        lim.textContent = section.limitations.join(' ');
+        card.append(lim);
+      }
+
+      const issues = Array.isArray(section.issues) ? section.issues.slice(0, 10) : [];
+      if (issues.length) {
+        const wrap = document.createElement('div'); wrap.className = 'data-table-wrap';
+        const table = document.createElement('table'); table.className = 'data-table';
+        const thead = document.createElement('thead'); const hr = document.createElement('tr');
+        [t('leakage_col_affected'), t('leakage_col_current'), t('leakage_col_prev'), t('leakage_col_impact'), t('leakage_col_variance'), t('leakage_col_severity')].forEach((txt) => { const th = document.createElement('th'); th.textContent = txt; hr.append(th); });
+        thead.append(hr); table.append(thead);
+        const tbody = document.createElement('tbody');
+        for (const issue of issues) {
+          const tr = document.createElement('tr');
+          const affected = `${issue.affected?.id ?? ''}${issue.affected?.name ? ` — ${issue.affected.name}` : ''}`;
+          const vals = [affected, issue.currentValue ?? '—', issue.previousOrBenchmarkValue ?? '—', formatMoneyValue(issue.financialImpact), issue.percentageVariance === null || issue.percentageVariance === undefined ? '—' : `${issue.percentageVariance}%`, issue.severity ?? '—'];
+          vals.forEach((v, idx) => {
+            const td = document.createElement('td');
+            if (idx === 5) { const span = document.createElement('span'); span.className = `severity-badge ${leakageSeverityClass(issue.severity)}`; span.textContent = String(v); td.append(span); }
+            else td.textContent = String(v ?? '—');
+            tr.append(td);
+          });
+          tr.title = issue.explanation || '';
+          tr.addEventListener('click', () => openLeakageIssue(issue));
+          tbody.append(tr);
+        }
+        table.append(tbody); wrap.append(table); card.append(wrap);
+      } else {
+        card.append(dashboardNote(section.available ? t('leakage_no_issues') : t('leakage_unavailable'), false));
+      }
+
+      dom.leakageSections.append(card);
+    }
+  }
+
+  function openLeakageIssue(issue) {
+    const body = document.createElement('div');
+    const lines = [
+      [t('leakage_col_category'), issue.category],
+      [t('leakage_col_affected'), `${issue.affected?.type || ''}: ${issue.affected?.id || ''}${issue.affected?.name ? ` (${issue.affected.name})` : ''}`],
+      [t('leakage_col_current'), issue.currentValue],
+      [t('leakage_col_prev'), issue.previousOrBenchmarkValue],
+      [t('leakage_col_impact'), formatMoneyValue(issue.financialImpact)],
+      [t('leakage_col_variance'), issue.percentageVariance],
+      [t('leakage_col_severity'), issue.severity],
+      [t('leakage_detected_at'), issue.detectedAt],
+    ];
+    for (const [k,v] of lines) {
+      const p = document.createElement('p'); p.className = 'leakage-detail-line';
+      const strong = document.createElement('strong'); strong.textContent = `${k}: `;
+      p.append(strong, document.createTextNode(String(v ?? '—')));
+      body.append(p);
+    }
+    if (issue.explanation) { const p = document.createElement('p'); p.textContent = issue.explanation; body.append(p); }
+    if (Array.isArray(issue.sourceRecords) && issue.sourceRecords.length) {
+      const h = document.createElement('h4'); h.textContent = t('leakage_source_records'); body.append(h);
+      const pre = document.createElement('pre'); pre.className = 'leakage-source-pre';
+      pre.textContent = JSON.stringify(issue.sourceRecords, null, 2);
+      body.append(pre);
+    }
+    openModal({ title: issue.title || t('leakage_issue'), body, confirmText: t('modal_close'), cancelText: null });
   }
 
   function renderKpis() {
@@ -994,6 +1478,9 @@
       card.type = 'button';
       card.className = `kpi-card${module.status === 'ok' ? '' : ' unavailable'}`;
       card.addEventListener('click', () => openModule(module.id));
+      card.addEventListener('pointerdown', () => { void preloadModuleRecords(module.id); });
+      card.addEventListener('pointerenter', () => { void preloadModuleRecords(module.id); });
+      card.addEventListener('focus', () => { void preloadModuleRecords(module.id); });
       if (module.status !== 'ok' && module.error) card.title = module.error;
 
       const label = document.createElement('span');
@@ -1670,11 +2157,15 @@
     salesBtn.className = 'chip-btn';
     salesBtn.textContent = t('decision_view_sales');
     salesBtn.addEventListener('click', () => openModule('sales-orders'));
+    salesBtn.addEventListener('pointerdown', () => { void preloadModuleRecords('sales-orders'); });
+    salesBtn.addEventListener('pointerenter', () => { void preloadModuleRecords('sales-orders'); });
     const returnsBtn = document.createElement('button');
     returnsBtn.type = 'button';
     returnsBtn.className = 'chip-btn';
     returnsBtn.textContent = t('decision_view_returns');
     returnsBtn.addEventListener('click', () => openModule('return-orders'));
+    returnsBtn.addEventListener('pointerdown', () => { void preloadModuleRecords('return-orders'); });
+    returnsBtn.addEventListener('pointerenter', () => { void preloadModuleRecords('return-orders'); });
     actions.append(salesBtn, returnsBtn);
 
     const insight = document.createElement('p');
@@ -1767,6 +2258,9 @@
       open.className = 'module-open';
       open.textContent = t('module_browse');
       open.addEventListener('click', () => openModule(module.id));
+      open.addEventListener('pointerdown', () => { void preloadModuleRecords(module.id); });
+      open.addEventListener('pointerenter', () => { void preloadModuleRecords(module.id); });
+      open.addEventListener('focus', () => { void preloadModuleRecords(module.id); });
       foot.append(metric, open);
 
       card.append(top, title, description, foot);
@@ -1789,15 +2283,26 @@
     renderDashboard();
 
     try {
-      const results = await Promise.allSettled([
+      const leakageParams = new URLSearchParams();
+    const lf = state.leakageFilters || {};
+    if (lf.dateFrom) leakageParams.set('dateFrom', lf.dateFrom);
+    if (lf.dateTo) leakageParams.set('dateTo', lf.dateTo);
+    if (lf.compareDateFrom) leakageParams.set('compareDateFrom', lf.compareDateFrom);
+    if (lf.compareDateTo) leakageParams.set('compareDateTo', lf.compareDateTo);
+    if (lf.company) leakageParams.set('company', lf.company);
+    const leakageQs = leakageParams.toString();
+    const results = await Promise.allSettled([
         api(`/api/dashboard/overview${force ? '?refresh=true' : ''}`),
         api('/api/dashboard/analysis'),
         api('/api/dashboard/modules'),
+        api(`/api/financial-leakage/dashboard${leakageQs ? `?${leakageQs}` : ''}`),
       ]);
-      const [overview, analysis, modules] = results;
+      const [overview, analysis, modules, leakage] = results;
       if (overview.status === 'fulfilled') state.dashboard.overview = overview.value;
       if (analysis.status === 'fulfilled') state.dashboard.analysis = analysis.value;
       if (modules.status === 'fulfilled') state.dashboard.modules = modules.value;
+      if (leakage.status === 'fulfilled') { state.dashboard.financialLeakage = leakage.value; state.dashboard.financialLeakageError = null; }
+      if (leakage.status === 'rejected') { state.dashboard.financialLeakageError = leakage.reason && leakage.reason.message ? leakage.reason.message : t('request_failed'); }
 
       const failures = results.filter((result) => result.status === 'rejected');
       state.dashboard.loaded = results.some((result) => result.status === 'fulfilled');
@@ -1819,31 +2324,148 @@
 
   // --- Module record browser ----------------------------------------------
 
-  function openModule(id) {
+  const MAX_SEARCH_VALUES = 50;
+  const MAX_SEARCH_VALUE_LENGTH = 2048;
+  const SEARCH_VALUE_SEPARATORS = /[\n\r\t,;|]+/;
+  const MODULE_SEARCH_DEBOUNCE_MS = 400;
+
+  function splitSearchValues(value) {
+    const text = String(value || '').trim();
+    if (!text) return [];
+    if (/^https?:\/\//i.test(text)) return [text];
+    return text
+      .split(SEARCH_VALUE_SEPARATORS)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  function mergeSearchValues(existing, incoming) {
+    const values = [];
+    const seen = new Set();
+    for (const value of [...splitSearchValues(existing), ...splitSearchValues(incoming)]) {
+      const key = value.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      values.push(value);
+      if (values.length >= MAX_SEARCH_VALUES) break;
+    }
+    let merged = values.join(', ');
+    if (merged.length > MAX_SEARCH_VALUE_LENGTH) merged = merged.slice(0, MAX_SEARCH_VALUE_LENGTH);
+    return merged;
+  }
+
+  function openScannedModule(modelId, payload) {
+    const append = state.activeModule === modelId && state.records.scan && state.records.search;
+    const search = append
+      ? mergeSearchValues(state.records.search, payload)
+      : mergeSearchValues('', payload);
+    return openModule(modelId, search, true);
+  }
+
+  async function fetchModuleRecords(moduleId, request) {
+    const params = new URLSearchParams();
+    params.set('top', String(request.top));
+    params.set('skip', String(request.skip));
+    if (request.search) params.set('search', request.search);
+    if (request.scan) params.set('scan', '1');
+    return api(`/api/dashboard/modules/${encodeURIComponent(moduleId)}/records?${params.toString()}`);
+  }
+
+  /** Warms the cache so a module page can render rows on its first paint. */
+  async function preloadModuleRecords(id) {
+    if (!moduleSummary(id) && !moduleDefinition(id)) return;
+    const request = { search: '', top: 25, skip: 0, scan: false };
+    if (cachedModuleRecords(id, request)) return;
+    const key = recordsCacheKey(id, request);
+    if (moduleRecordsInFlight.has(key)) return moduleRecordsInFlight.get(key);
+    const pending = fetchModuleRecords(id, request)
+      .then((data) => { rememberModuleRecords(id, request, data); })
+      .catch(() => {
+        // The normal open path retries and surfaces the error to the user.
+      })
+      .finally(() => { moduleRecordsInFlight.delete(key); });
+    moduleRecordsInFlight.set(key, pending);
+    return pending;
+  }
+
+  function dashboardModuleIds() {
+    const ids = [];
+    const seen = new Set();
+    const overviewModules =
+      state.dashboard.overview && Array.isArray(state.dashboard.overview.modules)
+        ? state.dashboard.overview.modules
+        : [];
+    const catalogModules =
+      state.dashboard.modules && Array.isArray(state.dashboard.modules.modules)
+        ? state.dashboard.modules.modules
+        : [];
+    for (const module of [...overviewModules, ...catalogModules]) {
+      const id = module && module.id;
+      if (typeof id !== 'string' || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  /** Preloads the default page for every dashboard module without blocking the UI. */
+  async function preloadDashboardModuleRecords() {
+    const ids = dashboardModuleIds();
+    let next = 0;
+    async function worker() {
+      while (next < ids.length) {
+        await preloadModuleRecords(ids[next++]);
+      }
+    }
+    await Promise.all(
+      Array.from(
+        { length: Math.min(MODULE_PRELOAD_CONCURRENCY, ids.length) },
+        () => worker(),
+      ),
+    );
+  }
+
+  function openModule(id, initialSearch = '', scan = false) {
     const summary = moduleSummary(id);
     const definition = moduleDefinition(id);
     if (!summary && !definition) return;
+    cancelModuleSearchTimer();
+    const request = { search: initialSearch, top: 25, skip: 0, scan };
+    const cached = cachedModuleRecords(id, request);
     state.activeModule = id;
-    state.records = { loading: true, error: null, search: '', top: 25, skip: 0, data: null };
+    state.records = {
+      ...freshRecordsState(),
+      loading: !cached,
+      search: initialSearch,
+      scan,
+      data: cached,
+    };
+    dom.moduleSearchInput.value = initialSearch;
     const modulePath = `/modules/${encodeURIComponent(id)}`;
     if (window.location.pathname !== modulePath) window.history.pushState({ module: id }, '', modulePath);
     setView('module', { silent: true });
     dom.moduleBrowser.hidden = false;
     renderDashboard();
-    void loadModuleRecords();
+    if (cached) return Promise.resolve();
+    return loadModuleRecords();
   }
 
   function closeModule() {
+    cancelModuleSearchTimer();
     if (window.location.pathname.startsWith('/modules/')) window.history.replaceState({}, '', '/');
     state.activeModule = null;
-    state.records = { loading: false, error: null, search: '', top: 25, skip: 0, data: null };
+    state.records = freshRecordsState();
     dom.moduleBrowser.hidden = true;
     dom.moduleBrowserTitle.textContent = '';
     dom.moduleBrowserDescription.textContent = '';
     dom.moduleBrowserCategory.textContent = '';
     dom.moduleBrowserCount.textContent = '';
+    dom.moduleSearchInput.value = '';
     dom.moduleTableWrap.replaceChildren();
     dom.modulePageInfo.textContent = '';
+    dom.modulePageControls.replaceChildren();
+    dom.modulePageSize.value = '25';
+    dom.moduleSelectionBar.hidden = true;
     setView('dashboard', { silent: true });
     renderModules();
   }
@@ -1864,15 +2486,15 @@
       ? `${t(categoryKey(category))} · ${entitySet}`
       : entitySet;
 
-    const supportsSearch = Boolean(definition && definition.searchField);
+    const supportsSearch = Boolean(
+      definition && (definition.searchField || (Array.isArray(definition.scanFields) && definition.scanFields.length > 0)),
+    );
     dom.moduleSearch.hidden = !supportsSearch;
-    dom.moduleSearchInput.disabled = !supportsSearch || state.records.loading;
-    dom.moduleSearchBtn.disabled = !supportsSearch || state.records.loading;
-    dom.moduleSearchClear.disabled =
-      !supportsSearch || state.records.loading || !state.records.search;
-    if (!supportsSearch) dom.moduleSearchInput.value = '';
-    else if (document.activeElement !== dom.moduleSearchInput) {
-      dom.moduleSearchInput.value = state.records.search;
+    dom.moduleSearchInput.disabled = !supportsSearch;
+    dom.moduleSearchClear.disabled = !supportsSearch || !dom.moduleSearchInput.value.trim();
+    if (!supportsSearch) {
+      cancelModuleSearchTimer();
+      dom.moduleSearchInput.value = '';
     }
 
     const data = state.records.data;
@@ -1887,38 +2509,149 @@
 
     renderModuleTable();
     renderModulePager();
+    renderSelectionBar();
+  }
+
+  function moduleRecordKey(record, columns, index, skip, seen) {
+    let key = '';
+    if (record && typeof record === 'object') {
+      const keyColumn = columns.find((column) => /id|code|number/i.test(column.name));
+      if (keyColumn) {
+        const value = record[keyColumn.name];
+        if (value !== null && value !== undefined && value !== '') {
+          key = `${keyColumn.name}:${String(value)}`;
+        }
+      }
+    }
+    if (!key || seen.has(key)) key = `row:${skip + index}`;
+    seen.add(key);
+    return key;
+  }
+
+  function renderSelectionBar() {
+    const count = state.records.selected.size;
+    dom.moduleSelectionBar.hidden = !state.activeModule || count === 0;
+    dom.moduleSelectionCount.textContent = t('selected_count', { n: formatCount(count) });
+    dom.moduleExport.disabled = state.records.exporting;
+    dom.moduleSelectionClear.disabled = state.records.exporting;
+  }
+
+  function syncSelectionUi() {
+    const checkboxes = Array.from(dom.moduleTableWrap.querySelectorAll('input.row-select'));
+    const selectAll = dom.moduleTableWrap.querySelector('input.row-select-all');
+    const selectedOnPage = checkboxes.filter(
+      (box) => state.records.selected.has(box.dataset.key),
+    ).length;
+    if (selectAll) {
+      selectAll.checked = checkboxes.length > 0 && selectedOnPage === checkboxes.length;
+      selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < checkboxes.length;
+    }
+    renderSelectionBar();
+  }
+
+  function setRecordSelection(key, checked) {
+    if (!key) return false;
+    if (checked) {
+      if (state.records.selected.has(key)) return true;
+      const record = state.records.rowByKey.get(key);
+      if (!record) return false;
+      if (state.records.selected.size >= MAX_EXPORT_ROWS) {
+        toast(t('export_limit', { n: formatCount(MAX_EXPORT_ROWS) }), true);
+        return false;
+      }
+      state.records.selected.set(key, record);
+    } else {
+      state.records.selected.delete(key);
+    }
+    return true;
+  }
+
+  function setPageSelection(checked) {
+    for (const box of dom.moduleTableWrap.querySelectorAll('input.row-select')) {
+      if (box.checked === checked) continue;
+      box.checked = setRecordSelection(box.dataset.key, checked) ? checked : !checked;
+    }
+    syncSelectionUi();
+  }
+
+  function clearModuleSelection() {
+    state.records.selected.clear();
+    for (const box of dom.moduleTableWrap.querySelectorAll('input.row-select')) box.checked = false;
+    syncSelectionUi();
+  }
+
+  async function exportSelectedRecords() {
+    if (state.records.exporting || !state.activeModule || state.records.selected.size === 0) return;
+    const data = state.records.data;
+    if (!data) return;
+
+    const count = state.records.selected.size;
+    state.records.exporting = true;
+    dom.moduleExport.textContent = t('exporting');
+    renderSelectionBar();
+    try {
+      const result = await postBinary(
+        `/api/dashboard/modules/${encodeURIComponent(state.activeModule)}/records/export`,
+        {
+          moduleId: state.activeModule,
+          columns: data.columns,
+          records: Array.from(state.records.selected.values()),
+          search: state.records.search,
+        },
+      );
+      saveBlob(result.blob, result.filename);
+      toast(t('export_done', { n: formatCount(count) }));
+    } catch (error) {
+      toast(error && error.message ? error.message : t('export_failed'), true);
+    } finally {
+      state.records.exporting = false;
+      dom.moduleExport.textContent = t('export_selected');
+      renderSelectionBar();
+    }
   }
 
   function renderModuleTable() {
     dom.moduleTableWrap.replaceChildren();
-    if (state.records.loading) {
-      dom.moduleTableWrap.append(dashboardNote(t('module_loading'), false));
-      return;
-    }
     if (state.records.error) {
       dom.moduleTableWrap.append(
         dashboardNote(state.records.error || t('module_records_error'), true),
       );
-      return;
     }
 
     const data = state.records.data;
-    if (!data || !Array.isArray(data.records) || data.records.length === 0) {
-      dom.moduleTableWrap.append(dashboardNote(t('module_no_records'), false));
+    const records = data && Array.isArray(data.records) ? data.records : [];
+    if (records.length === 0) {
+      if (!state.records.error) {
+        dom.moduleTableWrap.append(
+          dashboardNote(state.records.loading ? t('module_loading') : t('module_no_records'), false),
+        );
+      }
       return;
     }
 
     const columns =
       Array.isArray(data.columns) && data.columns.length > 0
         ? data.columns
-        : Object.keys(data.records[0] || {}).map((name) => ({ name, kind: 'unknown' }));
+        : Object.keys(records[0] || {}).map((name) => ({ name, kind: 'unknown' }));
+    const skip = typeof data.skip === 'number' ? data.skip : state.records.skip;
+    const seenKeys = new Set();
+    state.records.rowByKey = new Map();
 
     const wrap = document.createElement('div');
     wrap.className = 'data-table-wrap module-table';
+    wrap.setAttribute('aria-busy', state.records.loading ? 'true' : 'false');
     const table = document.createElement('table');
     table.className = 'data-table';
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
+    const selectHead = document.createElement('th');
+    selectHead.className = 'select-col';
+    const selectAll = document.createElement('input');
+    selectAll.type = 'checkbox';
+    selectAll.className = 'row-select-all';
+    selectAll.setAttribute('aria-label', t('select_all_page'));
+    selectHead.append(selectAll);
+    headRow.append(selectHead);
     for (const column of columns) {
       const th = document.createElement('th');
       th.textContent = humanizeField(column.name);
@@ -1928,8 +2661,23 @@
     thead.append(headRow);
 
     const tbody = document.createElement('tbody');
-    for (const record of data.records) {
+    for (const [index, record] of records.entries()) {
       const tr = document.createElement('tr');
+      const key = moduleRecordKey(record, columns, index, skip, seenKeys);
+      state.records.rowByKey.set(key, record || {});
+      tr.dataset.rowKey = key;
+
+      const selectCell = document.createElement('td');
+      selectCell.className = 'select-col';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'row-select';
+      checkbox.dataset.key = key;
+      checkbox.checked = state.records.selected.has(key);
+      checkbox.setAttribute('aria-label', t('select_row', { n: skip + index + 1 }));
+      selectCell.append(checkbox);
+      tr.append(selectCell);
+
       for (const column of columns) {
         const td = document.createElement('td');
         const value = record ? record[column.name] : null;
@@ -1940,19 +2688,77 @@
       tbody.append(tr);
     }
 
+    const visibleKeys = Array.from(state.records.rowByKey.keys());
+    const selectedOnPage = visibleKeys.filter((key) => state.records.selected.has(key)).length;
+    selectAll.checked = visibleKeys.length > 0 && selectedOnPage === visibleKeys.length;
+    selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < visibleKeys.length;
+
     table.append(thead, tbody);
     wrap.append(table);
     dom.moduleTableWrap.append(wrap);
+
+    if (state.records.loading) {
+      const status = document.createElement('p');
+      status.className = 'module-table-status';
+      status.setAttribute('role', 'status');
+      status.textContent = t('module_loading');
+      dom.moduleTableWrap.append(status);
+    }
+  }
+
+  function modulePageCount() {
+    const data = state.records.data;
+    const total = data && typeof data.total === 'number' ? data.total : null;
+    const pageSize = state.records.top > 0 ? state.records.top : 25;
+    return total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null;
+  }
+
+  function modulePageWindow(currentPage, pageCount) {
+    if (pageCount === null) return [currentPage];
+    if (pageCount <= 5) return Array.from({ length: pageCount }, (_, index) => index + 1);
+
+    const pages = new Set([1, pageCount, currentPage - 1, currentPage, currentPage + 1]);
+    const sorted = [...pages]
+      .filter((page) => page >= 1 && page <= pageCount)
+      .sort((a, b) => a - b);
+    const result = [];
+    for (const page of sorted) {
+      const previous = result[result.length - 1];
+      if (typeof previous === 'number' && page - previous > 1) result.push('…');
+      result.push(page);
+    }
+    return result;
+  }
+
+  function createPageButton(label, options = {}) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pager-btn';
+    button.textContent = label;
+    if (options.ariaLabel) button.setAttribute('aria-label', options.ariaLabel);
+    if (options.action) button.dataset.pageAction = options.action;
+    if (typeof options.page === 'number') button.dataset.pageIndex = String(options.page);
+    if (options.disabled) button.disabled = true;
+    if (options.current) button.setAttribute('aria-current', 'page');
+    return button;
   }
 
   function renderModulePager() {
     const data = state.records.data;
     const loading = state.records.loading;
     const records = data && Array.isArray(data.records) ? data.records : [];
+    const pageSize = state.records.top > 0 ? state.records.top : 25;
     const skip = data && typeof data.skip === 'number' ? data.skip : state.records.skip;
     const total = data && typeof data.total === 'number' ? data.total : null;
     const from = records.length > 0 ? skip + 1 : 0;
     const to = skip + records.length;
+    const pageCount = modulePageCount();
+    const currentPage = Math.floor(skip / pageSize) + 1;
+    const hasNext = Boolean(data && data.hasMore);
+    const rtl = state.lang === 'ar';
+
+    if (dom.modulePageSize.value !== String(pageSize)) dom.modulePageSize.value = String(pageSize);
+    dom.modulePager.setAttribute('aria-busy', loading ? 'true' : 'false');
 
     if (records.length === 0) {
       dom.modulePageInfo.textContent = '';
@@ -1969,57 +2775,867 @@
       });
     }
 
-    dom.modulePrev.disabled = loading || skip <= 0;
-    dom.moduleNext.disabled = loading || !(data && data.hasMore);
+    if (records.length === 0) {
+      dom.modulePageControls.replaceChildren();
+      return;
+    }
+
+    const controls = [
+      createPageButton(rtl ? '»' : '«', {
+        ariaLabel: t('first'),
+        action: 'first',
+        disabled: loading || skip <= 0,
+      }),
+      createPageButton(rtl ? '›' : '‹', {
+        ariaLabel: t('previous'),
+        action: 'prev',
+        disabled: loading || skip <= 0,
+      }),
+    ];
+
+    for (const page of modulePageWindow(currentPage, pageCount)) {
+      if (page === '…') {
+        const ellipsis = document.createElement('span');
+        ellipsis.className = 'pager-ellipsis';
+        ellipsis.textContent = '…';
+        ellipsis.setAttribute('aria-hidden', 'true');
+        controls.push(ellipsis);
+        continue;
+      }
+      controls.push(
+        createPageButton(String(page), {
+          ariaLabel: t('page_label', { n: page }),
+          page,
+          current: page === currentPage,
+          disabled: loading || page === currentPage,
+        }),
+      );
+    }
+
+    controls.push(
+      createPageButton(rtl ? '‹' : '›', {
+        ariaLabel: t('next'),
+        action: 'next',
+        disabled: loading || !hasNext,
+      }),
+      createPageButton(rtl ? '«' : '»', {
+        ariaLabel: t('last'),
+        action: 'last',
+        disabled: loading || !hasNext || pageCount === null || currentPage >= pageCount,
+      }),
+    );
+
+    dom.modulePageControls.replaceChildren(...controls);
   }
 
   async function loadModuleRecords() {
     if (!state.activeModule) return;
     const moduleId = state.activeModule;
+    const request = {
+      search: state.records.search,
+      top: state.records.top,
+      skip: state.records.skip,
+      scan: state.records.scan,
+    };
+    const cached = cachedModuleRecords(moduleId, request);
+    if (cached) {
+      state.records.data = cached;
+      state.records.error = null;
+      state.records.loading = false;
+      renderModuleBrowser();
+      return;
+    }
+
+    const requestId = ++moduleRecordsRequestId;
     state.records.loading = true;
     state.records.error = null;
     renderModuleBrowser();
 
-    const params = new URLSearchParams();
-    params.set('top', String(state.records.top));
-    params.set('skip', String(state.records.skip));
-    if (state.records.search) params.set('search', state.records.search);
-
     try {
-      const data = await api(
-        `/api/dashboard/modules/${encodeURIComponent(moduleId)}/records?${params.toString()}`,
-      );
-      if (state.activeModule !== moduleId) return;
+      const data = await fetchModuleRecords(moduleId, request);
+      if (state.activeModule !== moduleId || requestId !== moduleRecordsRequestId) return;
+      rememberModuleRecords(moduleId, request, data);
       state.records.data = data;
       state.records.error = null;
       if (typeof data.top === 'number') state.records.top = data.top;
       if (typeof data.skip === 'number') state.records.skip = data.skip;
     } catch (error) {
-      if (state.activeModule !== moduleId) return;
+      if (state.activeModule !== moduleId || requestId !== moduleRecordsRequestId) return;
+      // Keep the last successfully loaded rows on screen. The error is shown
+      // above the table, so a failed refresh never blanks the data view.
       state.records.error = error && error.message ? error.message : t('module_records_error');
-      state.records.data = null;
     } finally {
-      if (state.activeModule === moduleId) {
+      if (state.activeModule === moduleId && requestId === moduleRecordsRequestId) {
         state.records.loading = false;
         renderModuleBrowser();
       }
     }
   }
 
-  function submitModuleSearch(event) {
-    event.preventDefault();
-    if (!state.activeModule || state.records.loading) return;
-    state.records.search = dom.moduleSearchInput.value.trim();
+  function cancelModuleSearchTimer() {
+    if (moduleSearchTimer === null) return;
+    window.clearTimeout(moduleSearchTimer);
+    moduleSearchTimer = null;
+  }
+
+  function applyModuleSearch(value) {
+    if (!state.activeModule) return;
+    const nextSearch = String(value || '').trim();
+    if (nextSearch === state.records.search && !state.records.error) {
+      renderModuleBrowser();
+      return;
+    }
+    state.records.search = nextSearch;
+    state.records.scan = false;
     state.records.skip = 0;
+    state.records.selected.clear();
+    state.records.rowByKey.clear();
     void loadModuleRecords();
   }
 
+  function scheduleModuleSearch() {
+    if (!state.activeModule) return;
+    cancelModuleSearchTimer();
+    dom.moduleSearchClear.disabled = !dom.moduleSearchInput.value.trim();
+    moduleSearchTimer = window.setTimeout(() => {
+      moduleSearchTimer = null;
+      if (!state.activeModule) return;
+      applyModuleSearch(dom.moduleSearchInput.value);
+    }, MODULE_SEARCH_DEBOUNCE_MS);
+  }
+
+  function submitModuleSearch(event) {
+    event.preventDefault();
+    cancelModuleSearchTimer();
+    if (!state.activeModule) return;
+    applyModuleSearch(dom.moduleSearchInput.value);
+  }
+
   function clearModuleSearch() {
-    if (!state.activeModule || state.records.loading) return;
+    cancelModuleSearchTimer();
+    if (!state.activeModule) return;
     state.records.search = '';
+    state.records.scan = false;
     state.records.skip = 0;
+    state.records.selected.clear();
+    state.records.rowByKey.clear();
     dom.moduleSearchInput.value = '';
+    dom.moduleSearchClear.disabled = true;
     void loadModuleRecords();
+  }
+
+  // --- Uploaded Excel table ------------------------------------------------
+
+  function formatSpreadsheetCell(value, kind) {
+    if (value === null || value === undefined) return '—';
+    if (kind === 'date' && typeof value === 'string') return formatDateTime(value) || value;
+    if (typeof value === 'boolean') return value ? t('yes') : t('no');
+    if (kind === 'number') return numberFormat(value);
+    return String(value);
+  }
+
+  function addSpreadsheetTerm(terms, seen, raw) {
+    const text = String(raw || '').trim();
+    if (!text || seen.has(text.toLowerCase())) return;
+    seen.add(text.toLowerCase());
+    if (terms.length < MAX_SEARCH_VALUES) terms.push(text);
+  }
+
+  function spreadsheetScanTerms(value) {
+    const text = String(value || '').trim();
+    const terms = [];
+    const seen = new Set();
+    if (!text) return terms;
+    if (/^https?:\/\//i.test(text)) {
+      addSpreadsheetTerm(terms, seen, text);
+      try {
+        const url = new URL(text);
+        for (const item of url.searchParams.values()) addSpreadsheetTerm(terms, seen, item);
+        const last = url.pathname.split('/').filter(Boolean).at(-1);
+        if (last) addSpreadsheetTerm(terms, seen, decodeURIComponent(last));
+      } catch {
+        // The original scanned text is still a usable search value.
+      }
+      return terms;
+    }
+    for (const part of text.split(SEARCH_VALUE_SEPARATORS)) addSpreadsheetTerm(terms, seen, part);
+    return terms;
+  }
+
+  function spreadsheetFilteredEntries() {
+    const table = state.spreadsheet.table;
+    if (!table || !Array.isArray(table.rows)) return [];
+    const terms = spreadsheetScanTerms(state.spreadsheet.search);
+    if (terms.length === 0) {
+      return table.rows.map((row, index) => ({ row, index }));
+    }
+    const needles = terms.map((term) => term.toLowerCase());
+    const keys =
+      state.spreadsheet.scanColumn === 'all'
+        ? table.columns.map((column) => column.key)
+        : [state.spreadsheet.scanColumn];
+    return table.rows
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) =>
+        keys.some((key) => {
+          const value = String(row && row[key] !== null && row[key] !== undefined ? row[key] : '')
+            .trim()
+            .toLowerCase();
+          return needles.some((needle) => value === needle);
+        }),
+      );
+  }
+
+  function spreadsheetStatusText() {
+    if (state.spreadsheet.error) return state.spreadsheet.error;
+    if (state.spreadsheet.loading) return t('spreadsheet_uploading');
+    const table = state.spreadsheet.table;
+    if (!table) return t('spreadsheet_upload_hint');
+    let text = t('spreadsheet_upload_done', {
+      n: formatCount(table.rowCount),
+      name: table.name,
+    });
+    if (table.truncated) text = `${text} ${t('spreadsheet_truncated')}`;
+    if (Array.isArray(table.ignoredSheets) && table.ignoredSheets.length > 0) {
+      text = `${text} ${t('spreadsheet_sheet_notice', {
+        name: table.sheetName,
+        n: formatCount(table.ignoredSheets.length),
+      })}`;
+    }
+    return text;
+  }
+
+  function renderSpreadsheetScanOptions() {
+    const table = state.spreadsheet.table;
+    const select = dom.spreadsheetScanColumn;
+    if (!table) {
+      select.replaceChildren();
+      delete select.dataset.tableId;
+      delete select.dataset.lang;
+      return;
+    }
+    if (select.dataset.tableId !== table.id || select.dataset.lang !== state.lang) {
+      const all = document.createElement('option');
+      all.value = 'all';
+      all.textContent = t('spreadsheet_scan_all');
+      const options = [all];
+      for (const column of table.columns) {
+        const option = document.createElement('option');
+        option.value = column.key;
+        option.textContent = column.label;
+        options.push(option);
+      }
+      select.replaceChildren(...options);
+      select.dataset.tableId = table.id;
+      select.dataset.lang = state.lang;
+    }
+    select.value = state.spreadsheet.scanColumn;
+    if (!select.value) {
+      select.value = 'all';
+      state.spreadsheet.scanColumn = 'all';
+    }
+  }
+
+  function renderSpreadsheetTable() {
+    dom.spreadsheetTableWrap.replaceChildren();
+    const table = state.spreadsheet.table;
+    if (state.spreadsheet.error) {
+      dom.spreadsheetTableWrap.append(dashboardNote(state.spreadsheet.error, true));
+    }
+    if (!table) {
+      if (!state.spreadsheet.error) dom.spreadsheetTableWrap.append(dashboardNote(t('spreadsheet_upload_hint'), false));
+      return;
+    }
+
+    const entries = spreadsheetFilteredEntries();
+    if (entries.length === 0) {
+      dom.spreadsheetTableWrap.append(
+        dashboardNote(
+          state.spreadsheet.search ? t('spreadsheet_no_match') : t('spreadsheet_no_rows'),
+          false,
+        ),
+      );
+      return;
+    }
+
+    const pageSize = state.spreadsheet.top > 0 ? state.spreadsheet.top : 25;
+    const skip = Math.min(state.spreadsheet.skip, Math.max(0, Math.floor((entries.length - 1) / pageSize) * pageSize));
+    const pageEntries = entries.slice(skip, skip + pageSize);
+    const wrap = document.createElement('div');
+    wrap.className = 'data-table-wrap module-table spreadsheet-table';
+    wrap.setAttribute('aria-busy', state.spreadsheet.loading ? 'true' : 'false');
+    const tableEl = document.createElement('table');
+    tableEl.className = 'data-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const selectHead = document.createElement('th');
+    selectHead.className = 'select-col';
+    const selectAll = document.createElement('input');
+    selectAll.type = 'checkbox';
+    selectAll.className = 'row-select-all';
+    selectAll.setAttribute('aria-label', t('select_all_page'));
+    selectHead.append(selectAll);
+    headRow.append(selectHead);
+    for (const column of table.columns) {
+      const th = document.createElement('th');
+      th.textContent = column.label;
+      th.title = column.label;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+
+    const tbody = document.createElement('tbody');
+    for (const { row, index } of pageEntries) {
+      const tr = document.createElement('tr');
+      const key = `row:${index}`;
+      tr.dataset.rowKey = key;
+      const selectCell = document.createElement('td');
+      selectCell.className = 'select-col';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'row-select';
+      checkbox.dataset.key = key;
+      checkbox.checked = state.spreadsheet.selected.has(key);
+      checkbox.setAttribute('aria-label', t('select_row', { n: index + 1 }));
+      selectCell.append(checkbox);
+      tr.append(selectCell);
+      for (const column of table.columns) {
+        const td = document.createElement('td');
+        td.textContent = formatSpreadsheetCell(row ? row[column.key] : null, column.kind);
+        if (column.kind === 'number') td.className = 'num';
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    tableEl.append(thead, tbody);
+    wrap.append(tableEl);
+    dom.spreadsheetTableWrap.append(wrap);
+
+    const selectedOnPage = pageEntries.filter(({ index }) => state.spreadsheet.selected.has(`row:${index}`)).length;
+    selectAll.checked = pageEntries.length > 0 && selectedOnPage === pageEntries.length;
+    selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < pageEntries.length;
+
+    if (state.spreadsheet.scan && state.spreadsheet.search) {
+      const status = document.createElement('p');
+      status.className = 'module-table-status spreadsheet-scan-status';
+      status.setAttribute('role', 'status');
+      status.textContent = t('spreadsheet_scan_active', {
+        n: formatCount(spreadsheetScanTerms(state.spreadsheet.search).length),
+      });
+      dom.spreadsheetTableWrap.append(status);
+    }
+  }
+
+  function renderSpreadsheetPager() {
+    const table = state.spreadsheet.table;
+    const entries = spreadsheetFilteredEntries();
+    if (!table || entries.length === 0) {
+      dom.spreadsheetPager.hidden = true;
+      dom.spreadsheetPageInfo.textContent = '';
+      dom.spreadsheetPageControls.replaceChildren();
+      return;
+    }
+    dom.spreadsheetPager.hidden = false;
+    const pageSize = state.spreadsheet.top > 0 ? state.spreadsheet.top : 25;
+    const lastSkip = Math.max(0, Math.floor((entries.length - 1) / pageSize) * pageSize);
+    const skip = Math.min(state.spreadsheet.skip, lastSkip);
+    state.spreadsheet.skip = skip;
+    const pageCount = Math.max(1, Math.ceil(entries.length / pageSize));
+    const currentPage = Math.floor(skip / pageSize) + 1;
+    const rtl = state.lang === 'ar';
+
+    if (dom.spreadsheetPageSize.value !== String(pageSize)) dom.spreadsheetPageSize.value = String(pageSize);
+    dom.spreadsheetPager.setAttribute('aria-busy', state.spreadsheet.loading ? 'true' : 'false');
+    dom.spreadsheetPageInfo.textContent = t('page_info', {
+      from: formatCount(skip + 1),
+      to: formatCount(Math.min(skip + pageSize, entries.length)),
+      total: formatCount(entries.length),
+    });
+
+    const controls = [
+      createPageButton(rtl ? '»' : '«', { ariaLabel: t('first'), action: 'first', disabled: skip <= 0 }),
+      createPageButton(rtl ? '›' : '‹', { ariaLabel: t('previous'), action: 'prev', disabled: skip <= 0 }),
+    ];
+    for (const page of modulePageWindow(currentPage, pageCount)) {
+      if (page === '…') {
+        const ellipsis = document.createElement('span');
+        ellipsis.className = 'pager-ellipsis';
+        ellipsis.textContent = '…';
+        ellipsis.setAttribute('aria-hidden', 'true');
+        controls.push(ellipsis);
+        continue;
+      }
+      controls.push(
+        createPageButton(String(page), {
+          ariaLabel: t('page_label', { n: page }),
+          page,
+          current: page === currentPage,
+          disabled: page === currentPage,
+        }),
+      );
+    }
+    controls.push(
+      createPageButton(rtl ? '‹' : '›', { ariaLabel: t('next'), action: 'next', disabled: skip + pageSize >= entries.length }),
+      createPageButton(rtl ? '«' : '»', {
+        ariaLabel: t('last'),
+        action: 'last',
+        disabled: currentPage >= pageCount,
+      }),
+    );
+    dom.spreadsheetPageControls.replaceChildren(...controls);
+  }
+
+  function renderSpreadsheetSelectionBar() {
+    const count = state.spreadsheet.selected.size;
+    dom.spreadsheetSelectionBar.hidden = !state.spreadsheet.table || count === 0;
+    dom.spreadsheetSelectionCount.textContent = t('selected_count', { n: formatCount(count) });
+    dom.spreadsheetExport.textContent = t(state.spreadsheet.exporting ? 'exporting' : 'export_selected');
+    dom.spreadsheetExport.disabled = state.spreadsheet.exporting;
+    dom.spreadsheetSelectionClear.disabled = state.spreadsheet.exporting;
+  }
+
+  function syncSpreadsheetSelectionUi() {
+    const checkboxes = Array.from(dom.spreadsheetTableWrap.querySelectorAll('input.row-select'));
+    const selectAll = dom.spreadsheetTableWrap.querySelector('input.row-select-all');
+    const selectedOnPage = checkboxes.filter((box) => state.spreadsheet.selected.has(box.dataset.key)).length;
+    if (selectAll) {
+      selectAll.checked = checkboxes.length > 0 && selectedOnPage === checkboxes.length;
+      selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < checkboxes.length;
+    }
+    renderSpreadsheetSelectionBar();
+  }
+
+  function setSpreadsheetSelection(key, checked) {
+    if (!key) return false;
+    if (checked) {
+      if (state.spreadsheet.selected.has(key)) return true;
+      const row = state.spreadsheet.rowByKey.get(key);
+      if (!row) return false;
+      if (state.spreadsheet.selected.size >= MAX_EXPORT_ROWS) {
+        toast(t('export_limit', { n: formatCount(MAX_EXPORT_ROWS) }), true);
+        return false;
+      }
+      state.spreadsheet.selected.set(key, row);
+    } else {
+      state.spreadsheet.selected.delete(key);
+    }
+    return true;
+  }
+
+  function setSpreadsheetPageSelection(checked) {
+    for (const box of dom.spreadsheetTableWrap.querySelectorAll('input.row-select')) {
+      if (box.checked === checked) continue;
+      box.checked = setSpreadsheetSelection(box.dataset.key, checked) ? checked : !checked;
+    }
+    syncSpreadsheetSelectionUi();
+  }
+
+  function clearSpreadsheetSelection() {
+    state.spreadsheet.selected.clear();
+    for (const box of dom.spreadsheetTableWrap.querySelectorAll('input.row-select')) box.checked = false;
+    syncSpreadsheetSelectionUi();
+  }
+
+  function renderSpreadsheet() {
+    if (!dom.spreadsheetView) return;
+    const table = state.spreadsheet.table;
+    dom.spreadsheetReplaceBtn.hidden = !table;
+    dom.spreadsheetUploadBtn.hidden = Boolean(table);
+    dom.spreadsheetControls.hidden = !table;
+    dom.spreadsheetFileName.textContent = table
+      ? `${table.name} · ${t('spreadsheet_records', { n: formatCount(table.rowCount) })}`
+      : '';
+    const statusText = spreadsheetStatusText();
+    if (dom.spreadsheetUploadStatus.textContent !== statusText) dom.spreadsheetUploadStatus.textContent = statusText;
+    dom.spreadsheetUploadStatus.classList.toggle('error', Boolean(state.spreadsheet.error));
+    if (dom.spreadsheetSearchInput.value !== state.spreadsheet.search) {
+      dom.spreadsheetSearchInput.value = state.spreadsheet.search;
+    }
+    dom.spreadsheetScanClear.disabled = !state.spreadsheet.search;
+    renderSpreadsheetScanOptions();
+    renderSpreadsheetTable();
+    renderSpreadsheetPager();
+    renderSpreadsheetSelectionBar();
+  }
+
+  async function uploadSpreadsheetFile(file) {
+    if (!file) return;
+    const name = String(file.name || '');
+    const looksLikeExcel = EXCEL_MIME_TYPES.has(file.type) || /\.xls[mx]$/i.test(name);
+    if (!looksLikeExcel) {
+      toast(t('spreadsheet_file_type'), true);
+      return;
+    }
+    if (file.size > SPREADSHEET_MAX_BYTES) {
+      toast(t('spreadsheet_file_too_large'), true);
+      return;
+    }
+    state.spreadsheet.loading = true;
+    state.spreadsheet.error = null;
+    renderSpreadsheet();
+    try {
+      const url = await readFileAsDataUrl(file);
+      const table = await api('/api/spreadsheets/upload', { method: 'POST', body: { name, url } });
+      if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows)) {
+        throw new Error(t('spreadsheet_upload_error'));
+      }
+      state.spreadsheet = { ...freshSpreadsheetState(), table };
+      for (const [index, row] of table.rows.entries()) {
+        state.spreadsheet.rowByKey.set(`row:${index}`, row);
+      }
+      toast(
+        t('spreadsheet_upload_done', { n: formatCount(table.rowCount), name: table.name }),
+      );
+    } catch (error) {
+      state.spreadsheet.error = error && error.message ? error.message : t('spreadsheet_upload_error');
+      toast(state.spreadsheet.error, true);
+    } finally {
+      state.spreadsheet.loading = false;
+      dom.spreadsheetFileInput.value = '';
+      renderSpreadsheet();
+    }
+  }
+
+  function applySpreadsheetTextSearch(value) {
+    if (!state.spreadsheet.table) return;
+    const search = String(value || '').trim();
+    state.spreadsheet.search = search;
+    state.spreadsheet.scan = Boolean(search);
+    state.spreadsheet.skip = 0;
+    renderSpreadsheet();
+  }
+
+  function applySpreadsheetScan(payload) {
+    if (!state.spreadsheet.table) {
+      toast(t('spreadsheet_no_table'), true);
+      return;
+    }
+    const search = mergeSearchValues(state.spreadsheet.search, payload);
+    if (!search) return;
+    state.spreadsheet.search = search;
+    state.spreadsheet.scan = true;
+    state.spreadsheet.skip = 0;
+    if (state.view !== 'spreadsheet') setView('spreadsheet', { silent: true });
+    renderSpreadsheet();
+  }
+
+  function clearSpreadsheetScan() {
+    state.spreadsheet.search = '';
+    state.spreadsheet.scan = false;
+    state.spreadsheet.skip = 0;
+    renderSpreadsheet();
+  }
+
+  async function exportSelectedSpreadsheetRows() {
+    const table = state.spreadsheet.table;
+    if (state.spreadsheet.exporting || !table || state.spreadsheet.selected.size === 0) return;
+    const count = state.spreadsheet.selected.size;
+    state.spreadsheet.exporting = true;
+    renderSpreadsheetSelectionBar();
+    try {
+      const result = await postBinary('/api/spreadsheets/export', {
+        name: table.name,
+        sheetName: table.sheetName,
+        columns: table.columns,
+        records: Array.from(state.spreadsheet.selected.values()),
+        scan: state.spreadsheet.search,
+      });
+      saveBlob(result.blob, result.filename);
+      toast(t('export_done', { n: formatCount(count) }));
+    } catch (error) {
+      toast(error && error.message ? error.message : t('export_failed'), true);
+    } finally {
+      state.spreadsheet.exporting = false;
+      renderSpreadsheetSelectionBar();
+    }
+  }
+
+  function stopScanner() {
+    state.scannerGeneration += 1;
+    if (state.scannerControls) state.scannerControls.stop();
+    state.scannerControls = null;
+    if (dom.scanVideo.srcObject) {
+      for (const track of dom.scanVideo.srcObject.getTracks()) track.stop();
+      dom.scanVideo.srcObject = null;
+    }
+    dom.scanStart.disabled = false;
+  }
+
+  async function openScanner() {
+    if (!state.dashboard.modules) await loadDashboard();
+    const modules = state.dashboard.modules && state.dashboard.modules.modules;
+    const searchable = Array.isArray(modules) ? modules.filter((module) => Array.isArray(module.scanFields) && module.scanFields.length > 0) : [];
+    dom.scanModel.replaceChildren();
+    if (state.spreadsheet.table) {
+      const option = document.createElement('option');
+      option.value = UPLOAD_SCAN_MODEL_ID;
+      option.textContent = t('spreadsheet_scan_target');
+      dom.scanModel.append(option);
+    }
+    for (const module of searchable) {
+      const option = document.createElement('option');
+      option.value = module.id;
+      option.textContent = localizedText(module.title) || module.id;
+      dom.scanModel.append(option);
+    }
+    const suggested =
+      state.view === 'spreadsheet' && state.spreadsheet.table
+        ? UPLOAD_SCAN_MODEL_ID
+        : searchable.find((module) => module.id === state.activeModule) || searchable[0];
+    if (suggested) dom.scanModel.value = suggested.id;
+    const arabic = state.lang === 'ar';
+    $('scan-model-label').textContent = arabic ? 'الجدول أو النموذج' : 'Table or model';
+    $('scanner-title').textContent = arabic ? 'امسح رمز منتج أو سجل' : 'Scan a product or record code';
+    $('scanner-help').textContent = arabic
+      ? 'اختر جدول Excel المرفوع أو نموذج D365، ثم امسح رمزًا أو أكثر. تُضاف النتائج إلى تصفية الجدول.'
+      : 'Select the uploaded Excel table or a D365 model, then scan one or more codes. Results are added to the table filter.';
+    dom.scanOpen.textContent = arabic ? 'مسح رمز' : 'Scan a code';
+    dom.scanStart.textContent = arabic ? 'تشغيل الكاميرا' : 'Start camera';
+    dom.scanStatus.textContent = arabic
+      ? 'يتطلب الوصول إلى الكاميرا اتصال HTTPS على هاتفك.'
+      : 'Camera access requires HTTPS on your phone.';
+    if (typeof dom.scannerDialog.showModal === 'function') dom.scannerDialog.showModal();
+    else dom.scannerDialog.setAttribute('open', '');
+  }
+
+  async function startScanner() {
+    const selectedId = dom.scanModel.value;
+    const isUploadedSheet = selectedId === UPLOAD_SCAN_MODEL_ID;
+    const selected = moduleDefinition(selectedId);
+    if (!isUploadedSheet && (!selected || !Array.isArray(selected.scanFields) || selected.scanFields.length === 0)) {
+      dom.scanStatus.textContent = state.lang === 'ar' ? 'لا يحتوي هذا النموذج على حقول رمز قابلة للبحث.' : 'This model has no searchable code fields.';
+      return;
+    }
+    if (isUploadedSheet && !state.spreadsheet.table) {
+      dom.scanStatus.textContent = t('spreadsheet_no_table');
+      return;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      dom.scanStatus.textContent = state.lang === 'ar'
+        ? 'افتح عنوان HTTPS الخاص بالمشروع على هاتفك للسماح بالكاميرا.'
+        : 'Open the project’s HTTPS address on your phone to enable the camera.';
+      return;
+    }
+    if (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader) {
+      dom.scanStatus.textContent = state.lang === 'ar' ? 'مكتبة قارئ الرموز غير متاحة.' : 'The barcode reader is unavailable.';
+      return;
+    }
+    stopScanner();
+    const generation = state.scannerGeneration;
+    dom.scanStart.disabled = true;
+    dom.scanStatus.textContent = state.lang === 'ar' ? 'وجّه الكاميرا نحو الرمز…' : 'Point the camera at the code…';
+    try {
+      const reader = new window.ZXingBrowser.BrowserMultiFormatReader();
+      const controls = await reader.decodeFromVideoDevice(undefined, dom.scanVideo, (result) => {
+        if (generation !== state.scannerGeneration) return;
+        if (!result) return;
+        const scanned = result.getText().trim().slice(0, 120);
+        if (!scanned) return;
+        stopScanner();
+        if (dom.scannerDialog.open) dom.scannerDialog.close();
+        if (isUploadedSheet) applySpreadsheetScan(scanned);
+        else void openScannedModule(selectedId, scanned);
+      });
+      if (generation !== state.scannerGeneration) controls.stop();
+      else state.scannerControls = controls;
+    } catch (error) {
+      dom.scanStart.disabled = false;
+      dom.scanStatus.textContent = error && error.name === 'NotAllowedError'
+        ? (state.lang === 'ar' ? 'تم رفض إذن الكاميرا. اسمح به من إعدادات المتصفح.' : 'Camera permission was denied. Allow it in your browser settings.')
+        : (state.lang === 'ar' ? 'تعذر بدء الكاميرا. تحقق من الاتصال وإذن الكاميرا.' : 'Could not start the camera. Check the connection and camera permission.');
+    }
+  }
+
+  function deviceSessionStatus(status) {
+    const labels = state.lang === 'ar'
+      ? { waiting: 'بانتظار الهاتف', connected: 'الهاتف متصل', scanning: 'يتم استقبال الرموز', disconnected: 'انقطع اتصال الهاتف', expired: 'انتهت الجلسة', cancelled: 'أُلغيت الجلسة' }
+      : { waiting: 'Waiting for Phone B', connected: 'Phone B connected', scanning: 'Receiving scans from Phone B', disconnected: 'Phone B disconnected', expired: 'Session expired', cancelled: 'Session cancelled' };
+    return labels[status] || status;
+  }
+
+  function updateDeviceCountdown() {
+    const connection = state.deviceConnection;
+    if (!connection) return;
+    const left = Math.max(0, Date.parse(connection.session.expiresAt) - Date.now());
+    const minutes = Math.floor(left / 60_000);
+    const seconds = Math.floor((left % 60_000) / 1_000);
+    dom.deviceCountdown.textContent = state.lang === 'ar'
+      ? `ينتهي خلال ${minutes}:${String(seconds).padStart(2, '0')}`
+      : `Expires in ${minutes}:${String(seconds).padStart(2, '0')}`;
+    if (left === 0 && connection.session.status !== 'expired') {
+      connection.session.status = 'expired';
+      dom.deviceStatus.textContent = deviceSessionStatus('expired');
+      dom.deviceStatus.dataset.status = 'expired';
+      state.deviceConnectionEvents?.close();
+    }
+  }
+
+  function renderDeviceConnection(connection) {
+    if (!connection) {
+      dom.devicePairingPanel.hidden = true;
+      dom.deviceManualLink.hidden = true;
+      dom.deviceCancel.hidden = true;
+      dom.deviceLatest.hidden = true;
+      dom.deviceStart.hidden = false;
+      return;
+    }
+    dom.deviceQr.src = connection.qrCode;
+    dom.devicePairingPanel.hidden = false;
+    dom.deviceManualLink.hidden = false;
+    dom.devicePairingUrl.value = connection.pairingUrl;
+    dom.deviceStatus.textContent = deviceSessionStatus(connection.session.status);
+    dom.deviceStatus.dataset.status = connection.session.status;
+    dom.deviceLabel.textContent = connection.session.deviceLabel || '';
+    dom.deviceCancel.hidden = ['expired', 'cancelled'].includes(connection.session.status);
+    dom.deviceStart.textContent = state.lang === 'ar' ? 'إنشاء رمز اقتران جديد' : 'Regenerate pairing QR';
+    dom.deviceStart.disabled = false;
+    if (connection.lastScan) {
+      dom.deviceLatest.hidden = false;
+      dom.deviceResult.textContent = connection.lastScan.payload;
+    }
+    if (state.deviceCountdownTimer) clearInterval(state.deviceCountdownTimer);
+    updateDeviceCountdown();
+    state.deviceCountdownTimer = setInterval(updateDeviceCountdown, 1_000);
+  }
+
+  async function openDeviceConnection() {
+    if (!state.dashboard.modules) await loadDashboard();
+    const modules = state.dashboard.modules?.modules;
+    const scannable = Array.isArray(modules) ? modules.filter((module) => Array.isArray(module.scanFields) && module.scanFields.length) : [];
+    dom.deviceModel.replaceChildren();
+    if (state.spreadsheet.table) {
+      const option = document.createElement('option');
+      option.value = UPLOAD_SCAN_MODEL_ID;
+      option.textContent = t('spreadsheet_scan_target');
+      dom.deviceModel.append(option);
+    }
+    for (const module of scannable) {
+      const option = document.createElement('option');
+      option.value = module.id;
+      option.textContent = localizedText(module.title) || module.id;
+      dom.deviceModel.append(option);
+    }
+    if (state.view === 'spreadsheet' && state.spreadsheet.table) dom.deviceModel.value = UPLOAD_SCAN_MODEL_ID;
+    else if (scannable.some((module) => module.id === state.activeModule)) dom.deviceModel.value = state.activeModule;
+    const ar = state.lang === 'ar';
+    $('device-dialog-title').textContent = ar ? 'توصيل الهاتف' : 'Connect a phone';
+    $('device-dialog-subtitle').textContent = ar ? 'الهاتف A يوفّر نقطة الاتصال. صِل الكمبيوتر والهاتف B بها، ثم امسح رمز الاقتران بالهاتف B.' : 'Phone A provides the hotspot. Connect the laptop and Phone B to it, then scan this pairing QR with Phone B.';
+    $('device-model-label').textContent = ar ? 'الجدول أو نموذج D365 للرموز الممسوحة' : 'Table or D365 model for scanned codes';
+    $('device-link-label').textContent = ar ? 'أو افتح رابط الاقتران على الهاتف' : 'Or open this pairing link on the phone';
+    $('device-copy-link').textContent = ar ? 'نسخ الرابط' : 'Copy link';
+    dom.deviceInstructions.textContent = ar
+      ? 'الهاتف A يوفّر نقطة الاتصال فقط. صِل الكمبيوتر والهاتف B بالشبكة نفسها. امسح الهاتف B رمز الاقتران، واسمح بالكاميرا، وستصل النتائج إلى الكمبيوتر مباشرة.'
+      : 'Phone A only provides the hotspot. Connect the laptop and Phone B to the same network. Scan this pairing QR with Phone B and allow camera access; results arrive here in real time.';
+    dom.dashboardConnectPhone.textContent = t('connect_phone');
+    if (state.deviceConnection) renderDeviceConnection(state.deviceConnection);
+    if (typeof dom.deviceDialog.showModal === 'function' && !dom.deviceDialog.open) dom.deviceDialog.showModal();
+  }
+
+  function listenForDeviceEvents(sessionId) {
+    if (state.deviceReconnectTimer) clearTimeout(state.deviceReconnectTimer);
+    state.deviceReconnectTimer = null;
+    state.deviceConnectionEvents?.close();
+    if (!state.deviceConnection || state.deviceConnection.session.id !== sessionId) return;
+    if (['expired', 'cancelled'].includes(state.deviceConnection.session.status)) return;
+    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${scheme}//${location.host}/api/device-connections/sessions/${encodeURIComponent(sessionId)}/socket`);
+    state.deviceConnectionEvents = socket;
+    let eventProcessing = Promise.resolve();
+    socket.addEventListener('open', () => { state.deviceReconnectDelay = 500; });
+    socket.addEventListener('message', (event) => {
+      eventProcessing = eventProcessing.then(async () => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (!state.deviceConnection || state.deviceConnection.session.id !== sessionId) return;
+      if (['status', 'paired', 'disconnected', 'expired', 'cancelled'].includes(data.type)) {
+        state.deviceConnection.session = { ...state.deviceConnection.session, ...data };
+        dom.deviceStatus.textContent = deviceSessionStatus(state.deviceConnection.session.status);
+        dom.deviceStatus.dataset.status = state.deviceConnection.session.status;
+        dom.deviceLabel.textContent = data.deviceLabel || state.deviceConnection.session.deviceLabel || '';
+        dom.deviceCancel.hidden = ['expired', 'cancelled'].includes(state.deviceConnection.session.status);
+        if (data.type === 'paired') toast(state.lang === 'ar' ? 'تم توصيل الهاتف B.' : 'Phone B connected.');
+        if (data.type === 'expired' || data.type === 'cancelled') {
+          toast(deviceSessionStatus(data.type), data.type === 'expired');
+          socket.close();
+        }
+        if (Number.isSafeInteger(data.eventId) && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ack', eventId: data.eventId }));
+        return;
+      }
+      if (data.type === 'scan' && typeof data.payload === 'string') {
+        state.deviceConnection.lastScan = data;
+        state.deviceConnection.session.status = 'scanning';
+        renderDeviceConnection(state.deviceConnection);
+        try {
+          if (data.modelId === UPLOAD_SCAN_MODEL_ID) applySpreadsheetScan(data.payload);
+          else await openScannedModule(data.modelId, data.payload);
+        } catch (error) { toast(error.message || t('request_failed'), true); return; }
+        if (dom.deviceDialog.open) dom.deviceDialog.close();
+        toast(state.lang === 'ar' ? 'وصل رمز QR من الهاتف B.' : 'QR result received from Phone B.');
+        if (Number.isSafeInteger(data.eventId) && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ack', eventId: data.eventId }));
+      }
+      }).catch((error) => toast(error.message || t('request_failed'), true));
+    });
+    socket.addEventListener('close', (event) => {
+      if (state.deviceConnectionEvents !== socket || !state.deviceConnection || state.deviceConnection.session.id !== sessionId) return;
+      if (['expired', 'cancelled'].includes(state.deviceConnection.session.status)) return;
+      if (event.code === 4401 || event.code === 4404) {
+        dom.deviceStatus.textContent = event.code === 4401 ? 'Sign in again to reconnect.' : 'Pairing session is unavailable.';
+        return;
+      }
+      dom.deviceStatus.textContent = state.lang === 'ar' ? 'جارٍ إعادة الاتصال…' : 'Reconnecting to Phone B…';
+      state.deviceReconnectTimer = setTimeout(() => {
+        state.deviceReconnectTimer = null;
+        listenForDeviceEvents(sessionId);
+      }, state.deviceReconnectDelay);
+      state.deviceReconnectDelay = Math.min(8_000, state.deviceReconnectDelay * 2);
+    });
+  }
+  async function startDeviceConnection() {
+    const modelId = dom.deviceModel.value;
+    if (!modelId) {
+      toast(state.lang === 'ar' ? 'لا توجد جداول أو نماذج تدعم مسح الرموز.' : 'No scannable tables or D365 models are available.', true);
+      return;
+    }
+    if (modelId === UPLOAD_SCAN_MODEL_ID && !state.spreadsheet.table) {
+      toast(t('spreadsheet_no_table'), true);
+      return;
+    }
+    dom.deviceStart.disabled = true;
+    try {
+      if (state.deviceReconnectTimer) clearTimeout(state.deviceReconnectTimer);
+      state.deviceReconnectTimer = null;
+      if (state.deviceConnection && !['expired', 'cancelled'].includes(state.deviceConnection.session.status)) {
+        await api(`/api/device-connections/sessions/${encodeURIComponent(state.deviceConnection.session.id)}`, { method: 'DELETE' });
+        state.deviceConnection.session.status = 'cancelled';
+        state.deviceConnectionEvents?.close();
+        state.deviceConnectionEvents = null;
+      }
+      const result = await api('/api/device-connections/sessions', { method: 'POST', body: { modelId, theme: state.theme } });
+      state.deviceConnection = result;
+      state.deviceReconnectDelay = 500;
+      renderDeviceConnection(result);
+      listenForDeviceEvents(result.session.id);
+    } catch (error) {
+      toast(error.message || t('request_failed'), true);
+    } finally {
+      dom.deviceStart.disabled = false;
+    }
+  }
+
+  async function cancelDeviceConnection() {
+    if (!state.deviceConnection) return;
+    const sessionId = state.deviceConnection.session.id;
+    if (state.deviceReconnectTimer) clearTimeout(state.deviceReconnectTimer);
+    state.deviceReconnectTimer = null;
+    state.deviceConnection.session.status = 'cancelled';
+    state.deviceConnectionEvents?.close();
+    state.deviceConnectionEvents = null;
+    if (state.deviceCountdownTimer) clearInterval(state.deviceCountdownTimer);
+    try { await api(`/api/device-connections/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }); }
+    catch (error) { if (error.status !== 404) toast(error.message, true); }
+    state.deviceConnection = null;
+    renderDeviceConnection(null);
+    if (dom.deviceDialog.open) dom.deviceDialog.close();
   }
 
   function renderSuggestions() {
@@ -2149,13 +3765,14 @@
   async function api(path, options) {
     const settings = options || {};
     const headers = apiHeaders();
-    if (settings.body !== undefined) headers['Content-Type'] = 'application/json';
+    const hasBody = settings.body !== undefined && settings.body !== null;
+    if (hasBody) headers['Content-Type'] = 'application/json';
     let response;
     try {
       response = await fetch(path, {
         method: settings.method || 'GET',
         headers,
-        ...(settings.body !== undefined ? { body: JSON.stringify(settings.body) } : {}),
+        ...(hasBody ? { body: typeof settings.body === 'string' ? settings.body : JSON.stringify(settings.body) } : {}),
       });
     } catch {
       throw new ApiError(t('network_error'), 0, 'NETWORK');
@@ -2184,6 +3801,57 @@
     return payload;
   }
 
+  /** POSTs JSON and returns a binary response without consuming it as text. */
+  async function postBinary(path, body) {
+    let response;
+    try {
+      response = await fetch(path, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(t('network_error'), 0, 'NETWORK');
+    }
+
+    if (!response.ok) {
+      let payload = null;
+      try {
+        payload = JSON.parse(await response.text());
+      } catch {
+        // Keep the generic error below when the body is not JSON.
+      }
+      const error = (payload && payload.error) || {};
+      if (response.status === 401 && path !== '/api/auth/me') redirectToLogin();
+      throw new ApiError(
+        error.message || t('request_failed'),
+        response.status,
+        error.code || 'HTTP_ERROR',
+        error.retryAfterSeconds,
+      );
+    }
+
+    const disposition = response.headers.get('content-disposition') || '';
+    const nameMatch = /filename\s*=\s*"([^"]+)"/i.exec(disposition)
+      || /filename\s*=\s*([^;]+)/i.exec(disposition);
+    const filename = nameMatch
+      ? nameMatch[1].trim()
+      : `${state.activeModule || 'records'}-records.xlsx`;
+    return { blob: await response.blob(), filename };
+  }
+
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   function updateDashboardStatus() {
     const setStatus = (label, dot, message, level) => {
       if (!label || !dot) return;
@@ -2209,11 +3877,7 @@
     );
 
     const ai = health.ai;
-    const aiAvailable =
-      Boolean(ai && ai.configured) &&
-      (!Array.isArray(ai.providers) ||
-        ai.providers.length === 0 ||
-        ai.providers.some((provider) => provider.available));
+    const aiAvailable = Boolean(ai && ai.configured && ai.available);
     setStatus(
       dom.aiStatus,
       dom.aiStatusDot,
@@ -2367,6 +4031,8 @@
     }
     setView('chat', { silent: true, skipFocus: true });
     state.current = null;
+    state.pendingAttachments = [];
+    renderPendingAttachments();
     dom.messages.replaceChildren();
     setEmptyVisible(true);
     updateTitle();
@@ -2389,6 +4055,44 @@
     }
     updateTitle();
     scrollToBottom(true);
+  }
+
+  function renderMessageImages(images) {
+    const gallery = document.createElement('div');
+    gallery.className = 'message-images';
+    for (const image of images) {
+      if (!image || typeof image.url !== 'string') continue;
+      const thumbnail = document.createElement('img');
+      thumbnail.src = image.url;
+      thumbnail.alt = image.name || t('attach_image');
+      thumbnail.loading = 'lazy';
+      gallery.append(thumbnail);
+    }
+    return gallery;
+  }
+
+  function renderMessageFiles(files) {
+    const list = document.createElement('div');
+    list.className = 'message-files';
+    for (const file of files) {
+      if (!file || typeof file.name !== 'string') continue;
+      const chip = document.createElement('span');
+      chip.className = 'message-file';
+      const icon = document.createElement('span');
+      icon.className = 'file-preview-icon';
+      icon.textContent = '▦';
+      icon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = file.name;
+      chip.append(icon, label);
+      if (file.truncated) {
+        const note = document.createElement('small');
+        note.textContent = t('excel_truncated');
+        chip.append(note);
+      }
+      list.append(chip);
+    }
+    return list;
   }
 
   function renderMessage(message, options) {
@@ -2414,6 +4118,12 @@
       errorText.textContent = options.error;
       body.append(errorText);
     } else if (message.role === 'user') {
+      if (message.images && message.images.length > 0) {
+        body.append(renderMessageImages(message.images));
+      }
+      if (message.files && message.files.length > 0) {
+        body.append(renderMessageFiles(message.files));
+      }
       const text = document.createElement('div');
       text.className = 'plain-text';
       text.dir = 'auto';
@@ -2726,12 +4436,6 @@
       meta.textContent = `${t('source_more', { operation: source.operation || 'query' })} · ${rowText}`;
       item.append(meta);
 
-      if (source.filter) {
-        const filter = document.createElement('span');
-        filter.className = 'source-meta';
-        filter.textContent = t('source_filter', { filter: source.filter });
-        item.append(filter);
-      }
       if (source.notes && source.notes.length > 0) {
         const note = document.createElement('span');
         note.className = 'source-note';
@@ -2749,9 +4453,11 @@
     const labelKey = `phase_${update.phase}`;
     const label = t(labelKey);
     dom.statusLabel.textContent = label;
-    dom.statusDetail.textContent = [update.tool, update.entitySet, update.detail].filter(Boolean).join(' · ');
+    // Tool names, entity names and query details are internal; the status
+    // panel only shows the business phase.
+    dom.statusDetail.textContent = '';
 
-    const key = `${update.phase}|${update.tool || ''}|${update.entitySet || ''}`;
+    const key = update.phase;
     const last = state.statusSteps[state.statusSteps.length - 1];
     if (!last || last.key !== key) {
       state.statusSteps.push({ key, label });
@@ -2790,15 +4496,140 @@
     });
   }
 
+  const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+  const EXCEL_MAX_BYTES = 4 * 1024 * 1024;
+  const IMAGE_MAX_PER_MESSAGE = 3;
+  const EXCEL_MAX_PER_MESSAGE = 2;
+  const ATTACHMENT_MAX_PER_MESSAGE = 5;
+  const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+  const EXCEL_MIME_TYPES = new Set([
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel.sheet.macroenabled.12',
+    'application/octet-stream',
+  ]);
+
+  function attachmentKind(file) {
+    if (IMAGE_MIME_TYPES.has(file.type)) return 'image';
+    if (EXCEL_MIME_TYPES.has(file.type) || /\.xls[mx]$/i.test(file.name)) return 'excel';
+    return null;
+  }
+
+  function pendingCount(kind) {
+    return state.pendingAttachments.filter((item) => item.kind === kind).length;
+  }
+
   function updateComposer() {
     const length = dom.input.value.length;
     const hasText = dom.input.value.trim().length > 0;
-    dom.send.disabled = state.sending || !hasText;
+    dom.send.disabled = state.sending || (!hasText && state.pendingAttachments.length === 0);
+    dom.attach.disabled = state.sending || state.pendingAttachments.length >= ATTACHMENT_MAX_PER_MESSAGE;
     dom.stop.hidden = !state.sending;
     dom.charCount.textContent = length > 3_200 ? `${length} / 4000` : '';
     dom.charCount.classList.toggle('limit', length > 3_800);
     const lines = dom.input.value.split('\n').length;
     dom.input.rows = Math.max(1, Math.min(6, lines));
+  }
+
+  function renderPendingAttachments() {
+    dom.imagePreviews.replaceChildren();
+    dom.imagePreviews.hidden = state.pendingAttachments.length === 0;
+    for (const attachment of state.pendingAttachments) {
+      const item = document.createElement('div');
+      item.className = attachment.kind === 'image' ? 'image-preview' : 'image-preview file-preview';
+      if (attachment.kind === 'image') {
+        const thumbnail = document.createElement('img');
+        thumbnail.src = attachment.url;
+        thumbnail.alt = attachment.name || t('attach_image');
+        thumbnail.loading = 'lazy';
+        item.append(thumbnail);
+      } else {
+        const icon = document.createElement('span');
+        icon.className = 'file-preview-icon';
+        icon.textContent = '▦';
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.className = 'file-preview-name';
+        label.textContent = attachment.name || t('excel_attachment');
+        label.title = label.textContent;
+        item.append(icon, label);
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'image-preview-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `${t('image_remove')}${attachment.name ? `: ${attachment.name}` : ''}`);
+      remove.addEventListener('click', () => {
+        state.pendingAttachments = state.pendingAttachments.filter((candidate) => candidate.id !== attachment.id);
+        renderPendingAttachments();
+        updateComposer();
+      });
+      item.append(remove);
+      dom.imagePreviews.append(item);
+    }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addAttachmentFiles(files) {
+    const incoming = Array.from(files || []);
+    if (incoming.length === 0) return;
+    let added = 0;
+    const addedByKind = { image: 0, excel: 0 };
+    for (const file of incoming) {
+      if (state.pendingAttachments.length + added >= ATTACHMENT_MAX_PER_MESSAGE) {
+        toast(t('attachment_limit'), true);
+        break;
+      }
+      const kind = attachmentKind(file);
+      if (!kind) {
+        toast(t('image_unsupported'), true);
+        continue;
+      }
+      if (kind === 'image' && !supportsImages()) {
+        toast(t('model_text_only'), true);
+        continue;
+      }
+      if (kind === 'image' && pendingCount('image') + addedByKind.image >= IMAGE_MAX_PER_MESSAGE) {
+        toast(t('image_limit'), true);
+        continue;
+      }
+      if (kind === 'excel' && pendingCount('excel') + addedByKind.excel >= EXCEL_MAX_PER_MESSAGE) {
+        toast(t('excel_limit'), true);
+        continue;
+      }
+      const maxBytes = kind === 'image' ? IMAGE_MAX_BYTES : EXCEL_MAX_BYTES;
+      if (file.size > maxBytes) {
+        toast(t('image_too_large'), true);
+        continue;
+      }
+      try {
+        const url = await readFileAsDataUrl(file);
+        state.pendingAttachments.push({
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          kind,
+          url,
+          name: file.name,
+          bytes: file.size,
+        });
+        added += 1;
+        addedByKind[kind] += 1;
+      } catch {
+        toast(t('image_unsupported'), true);
+      }
+    }
+    if (added > 0) {
+      renderPendingAttachments();
+      updateComposer();
+      dom.input.focus();
+    }
+    dom.imageInput.value = '';
   }
 
   async function consumeSse(response, onEvent) {
@@ -2841,29 +4672,68 @@
 
   async function sendMessage(rawText) {
     const text = String(rawText || '').trim();
-    if (!text || state.sending) return;
+    if ((!text && state.pendingAttachments.length === 0) || state.sending) return;
 
+    const sentAttachments = state.pendingAttachments.slice();
+    const sentImageFiles = sentAttachments.filter((item) => item.kind === 'image');
+    const sentExcelFiles = sentAttachments.filter((item) => item.kind === 'excel');
     const tempId = `temp-${Date.now()}`;
     const tempMessage = {
       id: tempId,
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
+      ...(sentImageFiles.length > 0 ? { images: sentImageFiles } : {}),
+      ...(sentExcelFiles.length > 0 ? { files: sentExcelFiles } : {}),
+    };
+    const restoreAttachments = () => {
+      if (state.pendingAttachments.length === 0 && sentAttachments.length > 0) {
+        state.pendingAttachments = sentAttachments.slice();
+        renderPendingAttachments();
+        updateComposer();
+      }
     };
     dom.messages.append(renderMessage(tempMessage));
     setEmptyVisible(false);
     scrollToBottom(true);
 
+    let thinkingEl = null;
     state.sending = true;
     state.abort = new AbortController();
     state.statusSteps = [];
     updateComposer();
     dom.statusPanel.hidden = false;
-    dom.statusLabel.textContent = t('phase_understanding');
+    dom.statusLabel.textContent = t('phase_thinking');
     dom.statusDetail.textContent = '';
     dom.statusSteps.replaceChildren();
+
+    // Visible loading indicator in the chat itself, replaced by the answer.
+    thinkingEl = document.createElement('article');
+    thinkingEl.className = 'message assistant message-thinking';
+    thinkingEl.setAttribute('aria-live', 'polite');
+    const thinkingAvatar = document.createElement('div');
+    thinkingAvatar.className = 'message-avatar';
+    thinkingAvatar.setAttribute('aria-hidden', 'true');
+    thinkingAvatar.innerHTML = ICONS.assistant;
+    const thinkingBody = document.createElement('div');
+    thinkingBody.className = 'message-body';
+    const thinkingIndicator = document.createElement('div');
+    thinkingIndicator.className = 'thinking-indicator';
+    const thinkingSpinner = document.createElement('span');
+    thinkingSpinner.className = 'spinner';
+    thinkingSpinner.setAttribute('aria-hidden', 'true');
+    const thinkingLabel = document.createElement('span');
+    thinkingLabel.textContent = t('thinking');
+    thinkingIndicator.append(thinkingSpinner, thinkingLabel);
+    thinkingBody.append(thinkingIndicator);
+    thinkingEl.append(thinkingAvatar, thinkingBody);
+    dom.messages.append(thinkingEl);
+
     dom.input.value = '';
+    state.pendingAttachments = [];
+    renderPendingAttachments();
     updateComposer();
+    scrollToBottom(true);
 
     let ready = false;
     let finalConversation = null;
@@ -2902,12 +4772,11 @@
         sawError = true;
         hideStatus();
         const error = (data && data.error) || {};
-        const message =
-          error.message ||
-          (error.code ? t('error_code', { code: error.code }) : t('failed_answer'));
+        const message = friendlyApiError(error);
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
           setEmptyVisible(dom.messages.children.length === 0);
         } else {
           dom.messages.append(renderMessage({ id: `error-${Date.now()}`, role: 'assistant', content: message, createdAt: new Date().toISOString() }, { error: message }));
@@ -2923,7 +4792,10 @@
         headers,
         body: JSON.stringify({
           message: text,
+          ...(sentImageFiles.length > 0 ? { images: sentImageFiles.map((item) => ({ url: item.url, name: item.name })) } : {}),
+          ...(sentExcelFiles.length > 0 ? { files: sentExcelFiles.map((item) => ({ url: item.url, name: item.name })) } : {}),
           ...(state.current && state.current.id ? { conversationId: state.current.id } : {}),
+          ...(state.aiModel ? { model: state.aiModel } : {}),
           locale: state.lang,
         }),
         signal: state.abort.signal,
@@ -2940,7 +4812,7 @@
         const error = (payload && payload.error) || {};
         if (response.status === 401) redirectToLogin();
         throw new ApiError(
-          response.status === 401 ? t('session_expired') : error.message || t('request_failed'),
+          response.status === 401 ? t('session_expired') : friendlyApiError(error),
           response.status,
           error.code,
         );
@@ -2952,6 +4824,7 @@
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
         }
         dom.messages.append(
           renderMessage(
@@ -2969,12 +4842,14 @@
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
           setEmptyVisible(dom.messages.children.length === 0);
         }
       } else {
         if (!ready) {
           const tempElement = dom.messages.querySelector(`[data-message-id="${tempId}"]`);
           if (tempElement) tempElement.remove();
+          restoreAttachments();
         }
         const message = error && error.message ? error.message : t('failed_answer');
         if (ready) {
@@ -2992,6 +4867,7 @@
       state.sending = false;
       state.abort = null;
       hideStatus();
+      if (thinkingEl) thinkingEl.remove();
       updateComposer();
       if (finalConversation) {
         setEmptyVisible(false);
@@ -3129,6 +5005,66 @@
     }
   }
 
+  function currentModelEntry() {
+    return state.aiModelEntry || state.aiModels.find((entry) => entry.active) || state.aiModels[0] || null;
+  }
+
+  function supportsImages() {
+    const entry = currentModelEntry();
+    return !entry || entry.supportsImages !== false;
+  }
+
+  function applyModelCapabilities(showNotice = false) {
+    const canUseImages = supportsImages();
+    dom.imageInput.accept = canUseImages
+      ? 'image/png,image/jpeg,image/webp,image/gif,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12'
+      : '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12';
+    if (!canUseImages) {
+      const remaining = state.pendingAttachments.filter((item) => item.kind !== 'image');
+      if (remaining.length !== state.pendingAttachments.length) {
+        state.pendingAttachments = remaining;
+        renderPendingAttachments();
+        if (showNotice) toast(t('model_text_only'), true);
+      }
+    }
+    updateComposer();
+  }
+
+  async function loadModels() {
+    try {
+      const data = await api('/api/ai/models');
+      const models = Array.isArray(data && data.models) ? data.models : [];
+      state.aiModels = models;
+      dom.modelSelect.replaceChildren();
+      for (const entry of models) {
+        const option = document.createElement('option');
+        option.value = entry.model;
+        const badges = [];
+        if (entry.supportsImages === false) badges.push(t('model_text_only_badge'));
+        if (entry.available === false) badges.push(t('model_unavailable_badge'));
+        option.textContent = badges.length > 0 ? `${entry.label} · ${badges.join(' · ')}` : entry.label;
+        dom.modelSelect.append(option);
+      }
+      const remembered = localStorage.getItem(LS_MODEL);
+      const preferred =
+        models.find((entry) => entry.model === remembered && entry.available !== false) ||
+        models.find((entry) => entry.active && entry.available !== false) ||
+        models.find((entry) => entry.available !== false) ||
+        models[0] ||
+        null;
+      state.aiModel = preferred ? preferred.model : null;
+      state.aiModelEntry = preferred;
+      if (preferred) dom.modelSelect.value = preferred.model;
+      applyModelCapabilities();
+      if (remembered && preferred && remembered !== preferred.model) {
+        if (models.some((entry) => entry.model === remembered)) toast(t('model_not_available'), true);
+        localStorage.removeItem(LS_MODEL);
+      }
+    } catch (error) {
+      toast(t('model_switch_failed'), true);
+    }
+  }
+
   async function loadHealth() {
     try {
       const health = await api('/api/health');
@@ -3192,8 +5128,12 @@
       const match = window.location.pathname.match(/^\/modules\/([^/]+)\/?$/);
       if (match) {
         try { openModule(decodeURIComponent(match[1])); } catch { setView('dashboard', { silent: true }); }
+      } else if (window.location.pathname === '/spreadsheet') {
+        setView('spreadsheet', { silent: true });
       } else if (state.activeModule) {
         closeModule();
+      } else if (state.view === 'spreadsheet') {
+        setView('dashboard', { silent: true });
       }
     });
     dom.composer.addEventListener('submit', (event) => {
@@ -3203,10 +5143,16 @@
     });
 
     dom.input.addEventListener('input', updateComposer);
+    dom.attach.addEventListener('click', () => dom.imageInput.click());
+    dom.imageInput.addEventListener('change', () => {
+      void addAttachmentFiles(dom.imageInput.files);
+    });
     dom.input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        if (!state.sending && dom.input.value.trim()) void sendMessage(dom.input.value);
+        if (!state.sending && (dom.input.value.trim() || state.pendingAttachments.length > 0)) {
+          void sendMessage(dom.input.value);
+        }
       }
     });
 
@@ -3216,31 +5162,217 @@
 
     dom.newChat.addEventListener('click', newChat);
     dom.dashboardNav.addEventListener('click', () => setView('dashboard'));
+    dom.spreadsheetNav.addEventListener('click', openSpreadsheet);
     // chatNav and dashboardGoChat are hidden: dashboard is the only primary view
     if (dom.chatNav && !dom.chatNav.hidden) dom.chatNav.addEventListener('click', () => setView('chat'));
     if (dom.dashboardGoChat && !dom.dashboardGoChat.hidden) dom.dashboardGoChat.addEventListener('click', () => setView('chat'));
     dom.refreshDashboard.addEventListener('click', () => {
       void loadDashboard({ force: true });
     });
+
+    if (dom.leakageFilters) {
+      dom.leakageFilters.addEventListener('submit', (event) => {
+        event.preventDefault();
+        state.leakageFilters = {
+          dateFrom: dom.leakageDateFrom?.value || '',
+          dateTo: dom.leakageDateTo?.value || '',
+          compareDateFrom: dom.leakageCompareFrom?.value || '',
+          compareDateTo: dom.leakageCompareTo?.value || '',
+          company: dom.leakageCompany?.value?.trim() || '',
+        };
+        void loadDashboard({ force: true });
+      });
+    }
+    if (dom.leakageReset) {
+      dom.leakageReset.addEventListener('click', () => {
+        state.leakageFilters = { dateFrom: '', dateTo: '', compareDateFrom: '', compareDateTo: '', company: '' };
+        if (dom.leakageDateFrom) dom.leakageDateFrom.value = '';
+        if (dom.leakageDateTo) dom.leakageDateTo.value = '';
+        if (dom.leakageCompareFrom) dom.leakageCompareFrom.value = '';
+        if (dom.leakageCompareTo) dom.leakageCompareTo.value = '';
+        if (dom.leakageCompany) dom.leakageCompany.value = '';
+        void loadDashboard({ force: true });
+      });
+    }
     dom.menuToggle.addEventListener('click', openSidebar);
     dom.sidebarClose.addEventListener('click', closeSidebar);
     dom.sidebarBackdrop.addEventListener('click', closeSidebar);
 
     dom.moduleBrowserClose.addEventListener('click', closeModule);
+    dom.scanOpen.addEventListener('click', () => { void openScanner(); });
+    dom.dashboardScan.addEventListener('click', () => { void openScanner(); });
+    dom.dashboardConnectPhone.addEventListener('click', () => { void openDeviceConnection(); });
+    dom.moduleConnectPhone.addEventListener('click', () => { void openDeviceConnection(); });
+    dom.spreadsheetScan.addEventListener('click', () => { void openScanner(); });
+    dom.spreadsheetConnectPhone.addEventListener('click', () => { void openDeviceConnection(); });
+    dom.deviceStart.addEventListener('click', () => { void startDeviceConnection(); });
+    dom.deviceCancel.addEventListener('click', () => { void cancelDeviceConnection(); });
+    dom.deviceDialogClose.addEventListener('click', () => dom.deviceDialog.close());
+    $('device-copy-result').addEventListener('click', async () => {
+      if (!state.deviceConnection?.lastScan) return;
+      try {
+        await navigator.clipboard.writeText(state.deviceConnection.lastScan.payload);
+        toast(state.lang === 'ar' ? 'تم نسخ نتيجة المسح.' : 'Scan result copied.');
+      } catch { toast(state.lang === 'ar' ? 'تعذر نسخ النتيجة.' : 'Could not copy the result.', true); }
+    });
+    $('device-copy-link').addEventListener('click', async () => {
+      if (!state.deviceConnection?.pairingUrl) return;
+      try {
+        await navigator.clipboard.writeText(state.deviceConnection.pairingUrl);
+        toast(state.lang === 'ar' ? 'تم نسخ رابط الاقتران.' : 'Pairing link copied.');
+      } catch { toast(state.lang === 'ar' ? 'تعذر نسخ الرابط.' : 'Could not copy the link.', true); }
+    });
+    dom.scanStart.addEventListener('click', () => { void startScanner(); });
+    dom.scanClose.addEventListener('click', () => {
+      stopScanner();
+      if (dom.scannerDialog.open) dom.scannerDialog.close();
+    });
+    dom.scannerDialog.addEventListener('close', stopScanner);
     dom.moduleSearch.addEventListener('submit', submitModuleSearch);
+    dom.moduleSearchInput.addEventListener('input', scheduleModuleSearch);
     dom.moduleSearchClear.addEventListener('click', clearModuleSearch);
-    dom.modulePrev.addEventListener('click', () => {
-      if (state.records.loading || state.records.skip <= 0) return;
-      state.records.skip = Math.max(0, state.records.skip - state.records.top);
+
+    dom.spreadsheetUploadBtn.addEventListener('click', () => dom.spreadsheetFileInput.click());
+    dom.spreadsheetReplaceBtn.addEventListener('click', () => dom.spreadsheetFileInput.click());
+    dom.spreadsheetFileInput.addEventListener('change', () => {
+      void uploadSpreadsheetFile(dom.spreadsheetFileInput.files && dom.spreadsheetFileInput.files[0]);
+    });
+    dom.spreadsheetSearch.addEventListener('submit', (event) => {
+      event.preventDefault();
+      applySpreadsheetTextSearch(dom.spreadsheetSearchInput.value);
+    });
+    dom.spreadsheetScanClear.addEventListener('click', clearSpreadsheetScan);
+    dom.spreadsheetScanColumn.addEventListener('change', () => {
+      state.spreadsheet.scanColumn = dom.spreadsheetScanColumn.value;
+      state.spreadsheet.skip = 0;
+      renderSpreadsheet();
+    });
+    dom.spreadsheetPageControls.addEventListener('click', (event) => {
+      const button = event.target.closest('button.pager-btn');
+      if (!button || button.disabled || !state.spreadsheet.table) return;
+      const pageSize = state.spreadsheet.top > 0 ? state.spreadsheet.top : 25;
+      const total = spreadsheetFilteredEntries().length;
+      if (button.dataset.pageIndex) {
+        const page = Number(button.dataset.pageIndex);
+        if (!Number.isFinite(page) || page < 1) return;
+        state.spreadsheet.skip = (page - 1) * pageSize;
+      } else {
+        switch (button.dataset.pageAction) {
+          case 'first':
+            state.spreadsheet.skip = 0;
+            break;
+          case 'prev':
+            state.spreadsheet.skip = Math.max(0, state.spreadsheet.skip - pageSize);
+            break;
+          case 'next':
+            state.spreadsheet.skip += pageSize;
+            break;
+          case 'last':
+            state.spreadsheet.skip = Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
+            break;
+          default:
+            return;
+        }
+      }
+      renderSpreadsheet();
+    });
+    dom.spreadsheetPageSize.addEventListener('change', () => {
+      const top = Number(dom.spreadsheetPageSize.value);
+      if (!Number.isFinite(top) || top <= 0 || top === state.spreadsheet.top) return;
+      state.spreadsheet.top = top;
+      state.spreadsheet.skip = 0;
+      renderSpreadsheet();
+    });
+    dom.spreadsheetTableWrap.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      if (input.classList.contains('row-select-all')) {
+        setSpreadsheetPageSelection(input.checked);
+        return;
+      }
+      if (input.classList.contains('row-select')) {
+        if (!setSpreadsheetSelection(input.dataset.key, input.checked)) input.checked = false;
+        syncSpreadsheetSelectionUi();
+      }
+    });
+    dom.spreadsheetTableWrap.addEventListener('click', (event) => {
+      if (event.target instanceof HTMLInputElement) return;
+      const row = event.target.closest('tr[data-row-key]');
+      if (!row) return;
+      const checkbox = row.querySelector('input.row-select');
+      if (!checkbox) return;
+      checkbox.checked = !checkbox.checked;
+      if (!setSpreadsheetSelection(checkbox.dataset.key, checkbox.checked)) checkbox.checked = false;
+      syncSpreadsheetSelectionUi();
+    });
+    dom.spreadsheetExport.addEventListener('click', () => { void exportSelectedSpreadsheetRows(); });
+    dom.spreadsheetSelectionClear.addEventListener('click', clearSpreadsheetSelection);
+
+    dom.modulePageControls.addEventListener('click', (event) => {
+      const button = event.target.closest('button.pager-btn');
+      if (!button || button.disabled || state.records.loading || !state.activeModule) return;
+      const pageSize = state.records.top > 0 ? state.records.top : 25;
+
+      if (button.dataset.pageIndex) {
+        const page = Number(button.dataset.pageIndex);
+        if (!Number.isFinite(page) || page < 1) return;
+        state.records.skip = (page - 1) * pageSize;
+      } else {
+        switch (button.dataset.pageAction) {
+          case 'first':
+            state.records.skip = 0;
+            break;
+          case 'prev':
+            state.records.skip = Math.max(0, state.records.skip - pageSize);
+            break;
+          case 'next':
+            state.records.skip += pageSize;
+            break;
+          case 'last': {
+            const pageCount = modulePageCount();
+            if (pageCount === null) return;
+            state.records.skip = (pageCount - 1) * pageSize;
+            break;
+          }
+          default:
+            return;
+        }
+      }
       void loadModuleRecords();
     });
-    dom.moduleNext.addEventListener('click', () => {
-      if (state.records.loading) return;
-      const data = state.records.data;
-      if (!data || !data.hasMore) return;
-      state.records.skip += state.records.top;
+    dom.modulePageSize.addEventListener('change', () => {
+      const top = Number(dom.modulePageSize.value);
+      if (!Number.isFinite(top) || top <= 0 || top === state.records.top || !state.activeModule) return;
+      state.records.top = top;
+      state.records.skip = 0;
+      state.records.selected.clear();
+      state.records.rowByKey.clear();
       void loadModuleRecords();
     });
+    dom.moduleTableWrap.addEventListener('change', (event) => {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      if (input.classList.contains('row-select-all')) {
+        setPageSelection(input.checked);
+        return;
+      }
+      if (input.classList.contains('row-select')) {
+        if (!setRecordSelection(input.dataset.key, input.checked)) input.checked = false;
+        syncSelectionUi();
+      }
+    });
+    dom.moduleTableWrap.addEventListener('click', (event) => {
+      if (event.target instanceof HTMLInputElement) return;
+      const row = event.target.closest('tr[data-row-key]');
+      if (!row) return;
+      const checkbox = row.querySelector('input.row-select');
+      if (!checkbox || checkbox.disabled) return;
+      checkbox.checked = !checkbox.checked;
+      if (!setRecordSelection(checkbox.dataset.key, checkbox.checked)) checkbox.checked = false;
+      syncSelectionUi();
+    });
+    dom.moduleExport.addEventListener('click', () => { void exportSelectedRecords(); });
+    dom.moduleSelectionClear.addEventListener('click', clearModuleSelection);
     dom.logoutBtn.addEventListener('click', () => {
       void logout();
     });
@@ -3256,12 +5388,22 @@
       state.lang = state.lang === 'ar' ? 'en' : 'ar';
       localStorage.setItem(LS_LANG, state.lang);
       applyLanguage();
+      if (state.aiModels.length > 0) void loadModels();
     });
 
     dom.themeToggle.addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem(LS_THEME, state.theme);
       applyTheme();
+    });
+
+    dom.modelSelect.addEventListener('change', () => {
+      const entry = state.aiModels.find((item) => item.model === dom.modelSelect.value);
+      if (!entry) return;
+      state.aiModel = entry.model;
+      state.aiModelEntry = entry;
+      localStorage.setItem(LS_MODEL, entry.model);
+      applyModelCapabilities(true);
     });
 
     dom.modalCancel.addEventListener('click', () => closeModal(false));
@@ -3282,6 +5424,7 @@
       if (event.key === 'Escape') {
         if (state.modal) closeModal(false);
         else if (state.view === 'module' && state.activeModule) closeModule();
+        else if (state.view === 'spreadsheet') setView('dashboard');
         else closeSidebar();
       }
     });
@@ -3298,11 +5441,20 @@
     if (await redirectFromStaticPreview()) return;
     if (!(await loadSession())) return;
 
+    await loadModels();
     await loadHealth();
     await loadDashboard();
+    void preloadDashboardModuleRecords();
+    if (window.location.pathname === '/spreadsheet') {
+      setView('spreadsheet', { silent: true });
+    }
     const moduleRoute = window.location.pathname.match(/^\/modules\/([^/]+)\/?$/);
     if (moduleRoute) {
-      try { openModule(decodeURIComponent(moduleRoute[1])); } catch { setView('dashboard', { silent: true }); }
+      try {
+        const moduleId = decodeURIComponent(moduleRoute[1]);
+        await preloadModuleRecords(moduleId);
+        openModule(moduleId);
+      } catch { setView('dashboard', { silent: true }); }
     }
     void bootstrapConversations();
   }

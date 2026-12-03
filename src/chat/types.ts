@@ -1,5 +1,7 @@
 import type { Attachment, DataContextEntry, SourceReference } from '../ai/attachments';
 import type { AIUsage, AITask } from '../ai/types';
+import type { ChatExcelFile, PublicChatExcelFile } from './excel';
+import type { ChatImage } from './images';
 
 export type ChatRole = 'user' | 'assistant';
 
@@ -23,6 +25,8 @@ export interface ChatMessageRecord {
   createdAt: string;
   attachments?: Attachment[];
   sources?: SourceReference[];
+  images?: ChatImage[];
+  files?: ChatExcelFile[];
   meta?: ChatMessageMeta;
 }
 
@@ -52,6 +56,8 @@ export interface PublicChatMessage {
   createdAt: string;
   attachments?: Attachment[];
   sources?: SourceReference[];
+  images?: ChatImage[];
+  files?: PublicChatExcelFile[];
   meta?: ChatMessageMeta;
 }
 

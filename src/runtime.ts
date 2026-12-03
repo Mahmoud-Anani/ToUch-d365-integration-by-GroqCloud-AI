@@ -7,16 +7,17 @@ import { MetadataService } from './metadata/service';
 import { QueryBuilder } from './query/builder';
 import { AnalyticsEngine } from './analytics/analytics';
 import { ToolRegistry } from './ai/tools';
-import { OpenAICompatibleProvider } from './ai/groq';
-import { AIService, type AIServiceStatus } from './ai/fallback';
+import { OllamaProvider } from './ai/ollama';
 import { Agent } from './ai/agent';
-import type { AIProvider } from './ai/types';
+import type { AIProvider, AIStatus, PublicAIModel } from './ai/types';
 import type { MetadataCatalogData } from './metadata/types';
 import { createConversationStore, type ConversationStore } from './chat/store';
 import { ChatService } from './chat/service';
 import { UserStore } from './auth/users';
 import { SessionService } from './auth/session';
 import { DashboardService } from './dashboard/service';
+import { DeviceConnectionService } from './device-connections/service';
+import { FinancialLeakageService } from './financial-leakage/service';
 
 export interface RuntimeOptions {
   fetchImpl?: FetchLike;
@@ -35,12 +36,16 @@ export interface AppServices {
   analytics: AnalyticsEngine;
   tools: ToolRegistry;
   agent: Agent;
-  aiStatus: () => AIServiceStatus;
+  aiStatus: () => AIStatus | Promise<AIStatus>;
+  /** Browser-safe model list for the selector, including Ollama availability. */
+  aiModelCatalog: () => Promise<PublicAIModel[]>;
   chat: ChatService;
   conversationStore: ConversationStore;
   users: UserStore;
   sessions: SessionService;
   dashboard: DashboardService;
+  deviceConnections: DeviceConnectionService;
+  financialLeakage: FinancialLeakageService;
   aiConfigured: boolean;
   d365Configured: boolean;
   d365AuthMode: 'clientCredentials' | 'static' | 'none';
@@ -147,35 +152,48 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     searchMaxRows: config.d365.analyticsMaxRows,
     searchPageSize: config.d365.pageSize,
   });
+  const financialLeakage = new FinancialLeakageService({
+    client,
+    metadata,
+    queryBuilder,
+    config,
+    logger,
+    thresholds: config.financialLeakage,
+  });
 
-  const configuredProviders = config.ai.providers.map(
-    (provider) =>
-      new OpenAICompatibleProvider({
-        ...provider,
-        temperature: config.ai.temperature,
-        timeoutMs: config.ai.timeoutMs,
-        maxCompletionTokens: config.ai.maxCompletionTokens,
-        capabilities: {
-          supportsTools: provider.supportsTools,
-          tasks: provider.tasks,
-          freeTier: provider.freeTier,
-          ...(provider.contextWindow ? { contextWindow: provider.contextWindow } : {}),
-        },
-        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-        logger,
-      }),
-  );
-  const aiService = new AIService(
-      configuredProviders,
-      {
-        fallbackEnabled: config.ai.fallbackEnabled,
-        cooldownMs: config.ai.providerCooldownMs,
-        maxCooldownMs: config.ai.providerMaxCooldownMs,
-        primaryProvider: config.ai.primaryProvider,
-      },
-      logger,
-    );
-  const provider = options.aiProvider ?? aiService;
+  const activeModelEntry =
+    config.ai.modelRegistry.find((entry) => entry.model === config.ai.model) ??
+    config.ai.modelRegistry[0];
+  const localProvider = new OllamaProvider({
+    baseUrl: config.ai.baseUrl,
+    model: config.ai.model,
+    temperature: config.ai.temperature,
+    timeoutMs: config.ai.timeoutMs,
+    maxCompletionTokens: config.ai.maxCompletionTokens,
+    numCtx: config.ai.numCtx,
+    thinking: config.ai.thinking,
+    maxPromptChars: config.ai.maxPromptChars,
+    publicModelLabel: config.ai.modelLabel,
+    capabilities: {
+      supportsTools: activeModelEntry?.supportsTools ?? true,
+      tasks: activeModelEntry?.tasks ?? config.ai.providers[0]!.tasks,
+      freeTier: 'verified',
+      contextWindow: activeModelEntry?.contextWindow ?? config.ai.numCtx,
+    },
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    logger,
+  });
+  const provider = options.aiProvider ?? localProvider;
+  const genericStatus: AIStatus = {
+    configured: true,
+    available: true,
+    model: config.ai.modelLabel,
+    requests: 0,
+    successfulRequests: 0,
+    failedRequests: 0,
+    totalTokens: 0,
+    averageResponseMs: 0,
+  };
 
   const agent = new Agent(provider, tools, config, logger);
 
@@ -191,6 +209,27 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
 
   const chat = new ChatService(conversationStore, agent, config, logger);
 
+  const aiModelCatalog = async (): Promise<PublicAIModel[]> => {
+    const installed = new Set(
+      (await localProvider.installedModelNames()).map((name) => name.split(':')[0]?.toLowerCase()),
+    );
+    return config.ai.modelRegistry.map((entry) => ({
+      model: entry.model,
+      label: entry.label,
+      role: entry.role,
+      supportsTools: entry.supportsTools,
+      supportsImages: entry.supportsImages,
+      contextWindow: entry.contextWindow,
+      active: entry.model === config.ai.activeModel,
+      available: installed.has(entry.model.split(':')[0]?.toLowerCase() ?? ''),
+    }));
+  };
+
+  const deviceConnections = new DeviceConnectionService({
+    ttlMs: config.deviceConnections.sessionTtlMs,
+    maxSessionsPerUser: config.deviceConnections.maxSessionsPerUser,
+  });
+
   return {
     config,
     logger,
@@ -200,13 +239,16 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     analytics,
     tools,
     agent,
-    aiStatus: () => aiService.status(),
+    aiStatus: () => provider.status?.() ?? genericStatus,
+    aiModelCatalog,
     chat,
     conversationStore,
     users,
     sessions,
     dashboard,
-    aiConfigured: configuredProviders.length > 0 || options.aiProvider !== undefined,
+    deviceConnections,
+    financialLeakage,
+    aiConfigured: true,
     d365Configured,
     d365AuthMode: token.mode,
     startedAt: Date.now(),

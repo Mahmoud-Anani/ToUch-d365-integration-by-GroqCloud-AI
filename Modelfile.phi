@@ -1,0 +1,6 @@
+# Local text model for the AI model selector.
+# No vision projector is attached: Phi-4-mini-instruct is text-only here.
+FROM C:/Users/localadmin/Desktop/ollama/Phi-4-mini-instruct.Q8_0.gguf
+
+PARAMETER temperature 0.2
+PARAMETER num_ctx 8192

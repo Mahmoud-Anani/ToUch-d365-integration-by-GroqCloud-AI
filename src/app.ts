@@ -7,14 +7,20 @@ import express, {
   type Response,
 } from 'express';
 import { randomUUID } from 'node:crypto';
+import QRCode from 'qrcode';
 import { toPublicError, isAbortError, ValidationError, NotFoundError } from './errors';
 import type { AppServices } from './runtime';
 import { authMiddleware, requireSession } from './http/auth';
 import { createAuthRouter } from './http/auth-routes';
 import { RateLimiter, chatRateLimitMiddleware, rateLimitMiddleware } from './http/rate-limit';
 import { requestIdMiddleware, sameOriginGuard, securityHeaders } from './http/security';
-import type { AgentStatus } from './ai/status';
+import { publicStatus, type AgentStatus } from './ai/status';
+import { publicMessage } from './chat/service';
 import type { PublicConversation } from './chat/types';
+import { findDashboardModule } from './dashboard/modules';
+import { discoverLanIpv4, isPrivateLanIpv4 } from './device-connections/network';
+import { UPLOAD_SCAN_MODEL_ID, parseUploadedWorkbook } from './spreadsheet/service';
+import { buildUploadWorkbook } from './spreadsheet/excel';
 
 const VERSION = '2.0.0';
 const MAX_METADATA_QUERY = 200;
@@ -32,6 +38,10 @@ function parsePositiveInt(raw: unknown, fallback: number, max: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value)) return fallback;
   return Math.max(1, Math.min(max, Math.trunc(value)));
+}
+
+function safeDownloadName(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'records';
 }
 
 function requireUserId(req: Request): string {
@@ -111,12 +121,12 @@ export function createApp(services: AppServices): Express {
   app.use(securityHeaders(config));
   app.use(express.json({ limit: config.requestBodyLimit, strict: true }));
 
-  app.get('/api/health', (req, res) => {
+  app.get('/api/health', asyncHandler(async (req, res) => {
     const metadata = services.metadata.status();
-    const aiStatus = services.aiStatus();
-    const aiAvailable =
-      aiStatus.providers.length === 0 || aiStatus.providers.some((provider) => provider.available);
-    const ready = metadata.loaded && services.aiConfigured && aiAvailable && services.d365Configured;
+    // Generic, browser-safe AI status: no provider names, model IDs or endpoints.
+    const aiStatus = await services.aiStatus();
+    const ready =
+      metadata.loaded && services.aiConfigured && aiStatus.available && services.d365Configured;
     res.json({
       application: 'Touch El-Zanouki Business Intelligence',
       status: ready ? 'ok' : 'degraded',
@@ -125,11 +135,8 @@ export function createApp(services: AppServices): Express {
       uptimeSeconds: Math.round((Date.now() - services.startedAt) / 1_000),
       readOnly: true,
       ai: {
-        configured: services.aiConfigured,
-        model:
-          aiStatus.providers.find((provider) => provider.name === aiStatus.activeProvider)?.model ??
-          services.agent.model,
         ...aiStatus,
+        configured: services.aiConfigured,
       },
       d365: {
         configured: services.d365Configured,
@@ -140,9 +147,15 @@ export function createApp(services: AppServices): Express {
         ...(metadata.lastError ? { lastError: 'Last metadata refresh failed.' } : {}),
       },
       authRequired: true,
-      warnings: config.warnings,
+      // Startup warnings are operational; AI/provider details stay server-side.
+      warnings: config.warnings.filter(
+        (warning) =>
+          !/ollama|AI_PROVIDER|AI_FALLBACK|GROQ|GEMINI|CEREBRAS|SAMBANOVA|OPENROUTER|HUGGINGFACE|cloud AI/i.test(
+            warning,
+          ),
+      ),
     });
-  });
+  }));
 
   const globalLimiter = new RateLimiter({
     windowMs: config.rateLimit.windowMs,
@@ -166,7 +179,75 @@ export function createApp(services: AppServices): Express {
   );
 
   app.use('/api', rateLimitMiddleware(globalLimiter));
+
+  const devicePublicLimiter = new RateLimiter({ windowMs: 60_000, max: 90 });
+  const deviceCreateLimiter = new RateLimiter({ windowMs: 60_000, max: 10 });
+  const spreadsheetUploadLimiter = new RateLimiter({ windowMs: 60_000, max: 15 });
+
+  app.post('/api/device-connections/sessions/:id/pair', rateLimitMiddleware(devicePublicLimiter), asyncHandler(async (req, res) => {
+    const body = (req.body ?? {}) as { pairingToken?: unknown; deviceLabel?: unknown };
+    if (typeof body.pairingToken !== 'string') throw new ValidationError('Pairing token is required.');
+    const paired = services.deviceConnections.pair(
+      pathParam(req, 'id'),
+      body.pairingToken,
+      typeof body.deviceLabel === 'string' ? body.deviceLabel : 'Mobile device',
+    );
+    res.json(paired);
+  }));
+
   app.use('/api', requireSession);
+
+  // Separate from /api/health: model identifiers stay behind the auth boundary.
+  app.get(
+    '/api/ai/models',
+    asyncHandler(async (req, res) => {
+      res.json({ models: await services.aiModelCatalog() });
+    }),
+  );
+
+  app.post('/api/device-connections/sessions', rateLimitMiddleware(deviceCreateLimiter), asyncHandler(async (req, res) => {
+    const body = (req.body ?? {}) as { modelId?: unknown; connectionType?: unknown; theme?: unknown };
+    if (typeof body.modelId !== 'string' || (body.connectionType !== undefined && body.connectionType !== 'qr-session')) {
+      throw new ValidationError('Select a model for QR pairing.');
+    }
+    if (!req.secure) throw new ValidationError('Phone camera and WebSocket access require local HTTPS. Configure HTTPS_KEY_FILE and HTTPS_CERT_FILE, then reopen the app over HTTPS.');
+    const isUploadedSheet = body.modelId === UPLOAD_SCAN_MODEL_ID;
+    if (!isUploadedSheet) {
+      const module = findDashboardModule(body.modelId);
+      if (!module?.scanFields?.length) throw new ValidationError('The selected D365 model cannot receive scanned codes.');
+    }
+    const ownerId = requireUserId(req);
+    const requestHost = (req.hostname ?? '').replace(/^\[|\]$/g, '');
+    const lanIp = config.deviceConnections.lanIp ?? (isPrivateLanIpv4(requestHost) ? requestHost : discoverLanIpv4());
+    if (!lanIp) throw new ValidationError('No private LAN IPv4 address was found. Set DEVICE_CONNECTION_LAN_IP to the laptop address on Phone A hotspot.');
+    const created = services.deviceConnections.create(ownerId, body.modelId, 'qr-session');
+    const port = config.port === 443 ? '' : `:${config.port}`;
+    const pairingUrl = new URL(`https://${lanIp}${port}/device-scan/${created.sessionId}`);
+    const theme = body.theme === 'dark' ? 'dark' : 'light';
+    pairingUrl.hash = `pair=${created.pairingToken}&theme=${theme}`;
+    try {
+      const qrCode = await QRCode.toDataURL(pairingUrl.toString(), { width: 320, margin: 2, errorCorrectionLevel: 'Q' });
+      logger.audit({ action: 'device_connection.create', outcome: 'success', userRef: ownerId, metadata: { connectionType: 'qr-session', modelId: body.modelId, lanIp } });
+      res.status(201).json({ session: services.deviceConnections.get(ownerId, created.sessionId), pairingUrl: pairingUrl.toString(), qrCode });
+    } catch (error) {
+      services.deviceConnections.cancel(ownerId, created.sessionId);
+      throw error;
+    }
+  }));
+
+  app.get('/api/device-connections/sessions/:id', (req, res, next) => {
+    try { res.json({ session: services.deviceConnections.get(requireUserId(req), pathParam(req, 'id')) }); }
+    catch (error) { next(error); }
+  });
+
+  app.delete('/api/device-connections/sessions/:id', (req, res, next) => {
+    try {
+      const ownerId = requireUserId(req);
+      services.deviceConnections.cancel(ownerId, pathParam(req, 'id'));
+      logger.audit({ action: 'device_connection.cancel', outcome: 'success', userRef: ownerId });
+      res.status(204).end();
+    } catch (error) { next(error); }
+  });
 
   app.get(
     '/api/metadata/status',
@@ -294,10 +375,16 @@ export function createApp(services: AppServices): Express {
         message?: unknown;
         conversationId?: unknown;
         locale?: unknown;
+        images?: unknown;
+        files?: unknown;
+        model?: unknown;
       };
       const prepared = await services.chat.startTurn({
         userId: requireUserId(req),
         message: body.message as string,
+        ...(body.images !== undefined ? { images: body.images } : {}),
+        ...(body.files !== undefined ? { files: body.files } : {}),
+        ...(body.model !== undefined ? { model: body.model } : {}),
         ...(typeof body.conversationId === 'string' ? { conversationId: body.conversationId } : {}),
         ...(body.locale === 'ar' || body.locale === 'en' ? { locale: body.locale } : {}),
       });
@@ -321,6 +408,9 @@ export function createApp(services: AppServices): Express {
         message?: unknown;
         conversationId?: unknown;
         locale?: unknown;
+        images?: unknown;
+        files?: unknown;
+        model?: unknown;
       };
       const controller = new AbortController();
       let finished = false;
@@ -346,19 +436,24 @@ export function createApp(services: AppServices): Express {
         prepared = await services.chat.startTurn({
           userId: requireUserId(req),
           message: body.message as string,
+          ...(body.images !== undefined ? { images: body.images } : {}),
+          ...(body.files !== undefined ? { files: body.files } : {}),
+          ...(body.model !== undefined ? { model: body.model } : {}),
           ...(typeof body.conversationId === 'string' ? { conversationId: body.conversationId } : {}),
           ...(body.locale === 'ar' || body.locale === 'en' ? { locale: body.locale } : {}),
         });
 
         sendEvent(res, 'ready', {
           conversationId: prepared.conversation.id,
-          userMessage: prepared.userMessage,
+          userMessage: publicMessage(prepared.userMessage),
           title: prepared.conversation.title,
           created: prepared.created,
         });
 
         const emitStatus = (update: AgentStatus): void => {
-          sendEvent(res, 'status', update);
+          // Progress is informational only. Never stream internal tool names,
+          // entity sets, fields or query details to the browser.
+          sendEvent(res, 'status', publicStatus(update));
         };
 
         const result = await services.chat.generate(prepared, {
@@ -439,14 +534,74 @@ export function createApp(services: AppServices): Express {
     asyncHandler(async (req, res) => {
       const search = typeof req.query.search === 'string' ? req.query.search : '';
       const top = parsePositiveInt(req.query.top, 25, 100);
+      const scan = req.query.scan === 'true' || req.query.scan === '1';
       const skipRaw = typeof req.query.skip === 'string' ? Number(req.query.skip) : 0;
       const skip = Number.isFinite(skipRaw) ? Math.max(0, Math.trunc(skipRaw)) : 0;
       const result = await services.dashboard.records(pathParam(req, 'id'), {
         search,
+        scan,
         top,
         skip,
       });
       res.json(result);
+    }),
+  );
+
+  app.post(
+    '/api/dashboard/modules/:id/records/export',
+    asyncHandler(async (req, res) => {
+      const moduleId = pathParam(req, 'id');
+      const workbook = await services.dashboard.exportRecords(moduleId, req.body);
+      const filename = `${safeDownloadName(moduleId)}-records-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(workbook);
+    }),
+  );
+
+  app.get(
+    '/api/financial-leakage/dashboard',
+    asyncHandler(async (req, res) => {
+      const filters = {
+        ...(typeof req.query.dateFrom === 'string' ? { dateFrom: req.query.dateFrom } : {}),
+        ...(typeof req.query.dateTo === 'string' ? { dateTo: req.query.dateTo } : {}),
+        ...(typeof req.query.compareDateFrom === 'string' ? { compareDateFrom: req.query.compareDateFrom } : {}),
+        ...(typeof req.query.compareDateTo === 'string' ? { compareDateTo: req.query.compareDateTo } : {}),
+        ...(typeof req.query.company === 'string' ? { company: req.query.company } : {}),
+      };
+      const dashboard = await services.financialLeakage.dashboard(filters);
+      res.json(dashboard);
+    }),
+  );
+
+  app.post(
+    '/api/spreadsheets/upload',
+    rateLimitMiddleware(spreadsheetUploadLimiter),
+    asyncHandler(async (req, res) => {
+      res.json(await parseUploadedWorkbook(req.body));
+    }),
+  );
+
+  app.post(
+    '/api/spreadsheets/export',
+    asyncHandler(async (req, res) => {
+      const workbook = await buildUploadWorkbook(req.body);
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+      const source = typeof body.name === 'string' ? body.name.replace(/\.xls[mx]$/i, '') : 'uploaded-sheet';
+      const filename = `${safeDownloadName(source)}-selected-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(workbook);
     }),
   );
 
@@ -466,6 +621,11 @@ export function createApp(services: AppServices): Express {
     // Shared design tokens and base components used by the login page.
     '/styles.css',
     '/touch-logo.png',
+    '/mobile-scan.css',
+    '/mobile-scanner.js',
+    '/connection-provider.js',
+    '/qr-scanner.js',
+    '/zxing-browser.min.js',
     '/favicon.ico',
   ]);
 
@@ -475,6 +635,12 @@ export function createApp(services: AppServices): Express {
       return;
     }
     res.sendFile(loginPage);
+  });
+
+  app.get('/device-scan/:id', (req, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(pathParam(req, 'id'))) { res.status(404).end(); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(publicDir, 'mobile-scan.html'));
   });
 
   app.use((req, res, next) => {

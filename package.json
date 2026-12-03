@@ -5,14 +5,16 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "node --use-system-ca --import tsx --watch src/server.ts",
+    "mcp": "npm --silent run build && node --use-system-ca dist/mcp/local-server.js",
     "build": "tsc -p tsconfig.json",
     "start": "node --use-system-ca dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "smoke:d365": "tsx scripts/smoke-d365.ts",
-    "smoke:groq": "tsx scripts/smoke-groq.ts",
+    "smoke:d365": "node --use-system-ca --import tsx scripts/smoke-d365.ts",
+    "smoke:ollama": "tsx scripts/smoke-ollama.ts",
+    "eval:chats": "node --use-system-ca --import tsx scripts/eval-six-chats.ts",
     "hash-password": "tsx scripts/hash-password.ts"
   },
   "keywords": [
@@ -22,22 +24,31 @@
     "business-intelligence",
     "dynamics-365",
     "odata",
-    "groq",
-    "ai",
+    "ollama",
+    "local-ai",
     "erp"
   ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@zxing/browser": "^0.2.1",
     "dotenv": "^18.0.9",
-    "express": "^5.3.0"
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "jszip": "^3.10.2",
+    "qrcode": "^1.5.4",
+    "ws": "^8.22.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@types/express": "^5.0.5",
     "@types/node": "^24.10.1",
+    "@types/qrcode": "^1.5.6",
     "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.2",
     "eslint": "^9.39.1",
     "supertest": "^7.1.4",
     "tsx": "^4.20.6",

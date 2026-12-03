@@ -9,6 +9,7 @@ import { JsonConversationStore, normaliseTitle, createConversationStore } from '
 import type { ConversationRecord } from '../src/chat/types';
 import { NotFoundError, ValidationError } from '../src/errors';
 import { testConfig, testLogger } from './helpers';
+import { xlsxDataUrl } from './helpers/xlsx';
 
 const tempDirs: string[] = [];
 
@@ -264,6 +265,87 @@ describe('ChatService conversation lifecycle', () => {
     expect(second.conversation.title).toBe('First question');
   });
 
+  it('stores images, forwards them to the agent, and exposes them publicly', async () => {
+    const { agent, run } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: 'What defect is shown?',
+      images: [{ url: png, name: 'defect.png' }],
+    });
+
+    expect(turn.images).toEqual([png.split(',')[1]]);
+    expect(turn.userMessage.images?.[0]).toMatchObject({ mediaType: 'image/png', name: 'defect.png' });
+
+    await service.generate(turn);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ question: 'What defect is shown?', images: [png.split(',')[1]] }),
+    );
+
+    const publicConversation = await service.completeTurn(turn, agentResult());
+    expect(publicConversation.messages[0]!.images?.[0]!.url).toBe(png);
+  });
+
+  it('supports image-only questions and rejects invalid image input', async () => {
+    const { service } = makeService();
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+
+    const turn = await service.startTurn({ userId: 'user-a', message: '', images: [png], locale: 'en' });
+    expect(turn.question).toBe('Describe what you see in this image.');
+
+    await expect(
+      service.startTurn({
+        userId: 'user-a',
+        message: 'hi',
+        images: ['data:image/svg+xml;base64,AAAA'],
+      }),
+    ).rejects.toThrow(/Unsupported image/);
+  });
+
+  it('extracts spreadsheet text for the agent and keeps it out of public history', async () => {
+    const { agent, run } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const workbook = await xlsxDataUrl([['Product', 'Stock'], ['Widget', 12]], 'Stock');
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: 'Summarize this stock list',
+      files: [{ url: workbook, name: 'stock.xlsx' }],
+    });
+
+    expect(turn.question).toContain('Summarize this stock list');
+    expect(turn.question).toContain('Widget\t12');
+    expect(turn.userMessage.files?.[0]).toMatchObject({ name: 'stock.xlsx', rowCount: 2 });
+    expect(turn.userMessage.files?.[0]).toHaveProperty('text');
+
+    await service.generate(turn);
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({ hasFiles: true, question: expect.stringContaining('Widget\t12') }),
+    );
+
+    const publicConversation = await service.completeTurn(turn, agentResult());
+    expect(publicConversation.messages[0]!.files?.[0]).toMatchObject({ name: 'stock.xlsx' });
+    expect(publicConversation.messages[0]!.files?.[0]).not.toHaveProperty('text');
+  });
+
+  it('uses a combined default question for image and spreadsheet-only turns', async () => {
+    const { agent } = fakeAgent();
+    const { service } = makeService(undefined, agent);
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]).toString('base64')}`;
+    const workbook = await xlsxDataUrl([['Product', 'Stock']], 'Stock');
+
+    const turn = await service.startTurn({
+      userId: 'user-a',
+      message: '',
+      images: [{ url: png, name: 'photo.png' }],
+      files: [{ url: workbook, name: 'stock.xlsx' }],
+    });
+
+    expect(turn.question).toMatch(/Describe the attached image and summarize the attached spreadsheet/);
+  });
+
   it('isolates conversations between users', async () => {
     const { service } = makeService();
     const own = await service.startTurn({ userId: 'user-a', message: 'Private' });
@@ -370,13 +452,13 @@ describe('ChatService turn generation and completion', () => {
     );
   });
 
-  it('persists the assistant message with attachments, sources and metadata', async () => {
+  it('keeps ERP evidence server-side and returns only the decision brief', async () => {
     const result = agentResult({
       attachments: [
         {
           type: 'metric',
           id: 'm1',
-          title: 'Count',
+          title: 'Count · CustomersV3',
           items: [{ label: 'Records', value: '12' }],
         },
       ],
@@ -386,13 +468,19 @@ describe('ChatService turn generation and completion', () => {
           entityType: 'CustomerV3',
           operation: 'count',
           complete: true,
+          notes: [
+            'Analysis covers last 6 month(s) by default; state this period in the answer.',
+            'The ERP did not accept the requested server-side filter. A bounded scan of real records was applied locally.',
+            'Only a bounded portion of matching records was scanned; figures must be described as partial.',
+            'No records matched this request. This is a genuine no-record result, not a failed request.',
+          ],
         },
       ],
       usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
       dataContext: [contextEntry()],
     });
-    const fake = fakeAgent(result);
-    const { service, logger } = makeService(memoryStore(), fake.agent);
+    const store = memoryStore();
+    const { service, logger } = makeService(store, fakeAgent(result).agent);
     const turn = await service.startTurn({ userId: 'user-a', message: 'How many?' });
 
     const publicConversation = await service.completeTurn(turn, result);
@@ -402,20 +490,44 @@ describe('ChatService turn generation and completion', () => {
     expect(assistant).toMatchObject({
       role: 'assistant',
       content: 'There are 12 customers.',
-      attachments: result.attachments,
-      sources: result.sources,
-      meta: {
-        model: 'fake-model',
-        iterations: 2,
-        toolsUsed: ['analyzeData'],
-        usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
-        complete: true,
-      },
     });
-    expect(publicConversation.messages[0]).not.toHaveProperty('dataContext');
+    expect(assistant?.attachments).toEqual([
+      { type: 'metric', id: 'm1', title: 'Count', items: [{ label: 'Records', value: '12' }] },
+    ]);
+    expect(assistant?.sources?.[0]).toMatchObject({
+      entitySet: 'Business records',
+      entityType: 'Business records',
+      operation: 'Business records checked',
+      complete: true,
+      notes: [
+        'Figures cover last 6 month(s).',
+        'Figures come from a partial review of available records.',
+        'No records matched this request.',
+      ],
+    });
+    expect(assistant).not.toHaveProperty('meta');
+    expect(JSON.stringify(publicConversation)).not.toMatch(/CustomersV3|CustomerV3|analyzeData|promptTokens/i);
+
+    // The full evidence remains stored for audit, memory and follow-up turns.
+    const stored = await store.get('user-a', turn.conversation.id);
+    expect(stored?.messages[1]?.sources).toEqual(result.sources);
+    expect(stored?.messages[1]?.meta?.toolsUsed).toEqual(['analyzeData']);
+    expect(stored?.dataContext).toEqual(result.dataContext);
+
     expect(logger.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'chat.turn', outcome: 'success', userRef: 'user-a' }),
     );
+  });
+
+  it('exposes a partial-data flag without technical metadata', async () => {
+    const result = agentResult({ complete: false, toolsUsed: ['queryEntity'] });
+    const { service } = makeService(memoryStore(), fakeAgent(result).agent);
+    const turn = await service.startTurn({ userId: 'user-a', message: 'How many?' });
+
+    const publicConversation = await service.completeTurn(turn, result);
+
+    expect(publicConversation.messages[1]?.meta).toEqual({ complete: false });
+    expect(JSON.stringify(publicConversation)).not.toMatch(/queryEntity|fake-model/i);
   });
 
   it('merges and de-duplicates data context, keeping the newest five entries', async () => {
