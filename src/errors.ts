@@ -223,10 +223,24 @@ export function toPublicError(error: unknown): { status: number; body: PublicErr
   };
 }
 
+function errorName(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'name' in error
+    ? String((error as { name?: unknown }).name ?? '')
+    : undefined;
+}
+
+/**
+ * Both a user cancellation and an `AbortSignal.timeout()` rejection are abort
+ * events at the transport layer. Node names them `AbortError` and
+ * `TimeoutError` respectively; treating the latter as a generic network error
+ * causes pointless retries and misleading `AI_UNAVAILABLE` responses.
+ */
 export function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    ('name' in error && (error as { name?: string }).name === 'AbortError')
-  );
+  const name = errorName(error);
+  return name === 'AbortError' || name === 'TimeoutError';
+}
+
+/** True only for an `AbortSignal.timeout()` rejection, not a user cancellation. */
+export function isTimeoutError(error: unknown): boolean {
+  return errorName(error) === 'TimeoutError';
 }

@@ -163,6 +163,10 @@ npm ci
 
 ### Register the local model (Ollama)
 
+On Windows, run `npm run setup:ollama` before starting the app. It checks the local Ollama daemon, starts it if needed, registers either missing project profiles from `C:\Users\localadmin\Desktop\ollama`, verifies that Qwen reports vision support, and sends a short completion request. To use a different folder for the GGUF files, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ollama.ps1 -ModelDirectory "D:\models"`. Restart the app after setup so its model availability check refreshes.
+
+The `d365-local` Qwen profile is the general assistant and accepts images. `d365-phi` is a text-only option. Both profiles must be installed in the same Ollama instance configured by `OLLAMA_BASE_URL`; model selection does not automatically retry a failed model request with another profile.
+
 Install and start Ollama, then register the model from the included `Modelfile`. It points at the existing language GGUF and its matching vision projector on this machine (see [Image attachments](#image-attachments)); Ollama stores blobs by content hash, so registering the name does not duplicate them.
 
 ```sh

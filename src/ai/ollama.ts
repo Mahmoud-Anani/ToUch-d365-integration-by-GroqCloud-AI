@@ -1,4 +1,4 @@
-import { AIProviderError, isAbortError } from '../errors';
+import { AIProviderError, isAbortError, isTimeoutError } from '../errors';
 import type { Logger } from '../logger';
 import type { FetchLike } from '../d365/auth';
 import type {
@@ -82,6 +82,16 @@ const STATUS_CACHE_MS = 10_000;
 const STATUS_TIMEOUT_MS = 3_000;
 /** The local runner may be reloading after a crash; allow it time to recover. */
 const RETRY_BACKOFF_MS = 750;
+/** A cold 4B local model can exceed the normal budget once, then answer quickly. */
+const TIMEOUT_EXTENDED_MIN_MS = 300_000;
+const TIMEOUT_EXTENDED_MAX_MS = 600_000;
+
+interface OllamaRequestState {
+  networkRetry: number;
+  timeoutRetry: number;
+  /** Extended budget used after the first timeout; undefined on the first try. */
+  timeoutMs?: number;
+}
 
 function stripThinking(content: string): string {
   return content
@@ -457,14 +467,15 @@ export class OllamaProvider implements AIProvider {
     messages: AIMessage[],
     tools: AIToolDefinition[] | undefined,
     options: AIRequestOptions,
-    retry = 0,
+    state: OllamaRequestState = { networkRetry: 0, timeoutRetry: 0 },
   ): Promise<AICompletion> {
     this.assertPromptSize(messages);
     const started = Date.now();
-    if (retry === 0) this.stats.requests += 1;
+    if (state.networkRetry === 0 && state.timeoutRetry === 0) this.stats.requests += 1;
     const allowed = new Set((tools ?? []).map((tool) => tool.function.name));
     const maxCompletionTokens = options.maxCompletionTokens ?? this.options.maxCompletionTokens;
     const selected = options.modelOverride;
+    const timeoutMs = state.timeoutMs ?? selected?.timeoutMs ?? this.options.timeoutMs;
     const body: Record<string, unknown> = {
       model: selected?.model ?? this.model,
       messages: toOllamaMessages(messages),
@@ -489,22 +500,51 @@ export class OllamaProvider implements AIProvider {
         body: JSON.stringify(body),
         signal: AbortSignal.any([
           ...(options.signal ? [options.signal] : []),
-          AbortSignal.timeout(selected?.timeoutMs ?? this.options.timeoutMs),
+          AbortSignal.timeout(timeoutMs),
         ]),
       });
     } catch (error) {
       if (options.signal?.aborted) throw options.signal.reason ?? error;
-      if (retry < this.options.maxRetries && !isAbortError(error)) {
-        await waitForRetry(RETRY_BACKOFF_MS * (retry + 1), options.signal);
-        return this.request(messages, tools, options, retry + 1);
-      }
-      if (isAbortError(error)) {
+      if (isTimeoutError(error)) {
+        if (state.timeoutRetry === 0) {
+          // A cold local model often loads within a longer second window.
+          // Retry once with a real budget instead of three short, futile tries.
+          const extendedMs = Math.min(
+            TIMEOUT_EXTENDED_MAX_MS,
+            Math.max(TIMEOUT_EXTENDED_MIN_MS, timeoutMs * 2),
+          );
+          this.options.logger?.warn('Ollama request timed out; retrying once with a longer budget', {
+            timeoutMs,
+            extendedMs,
+            ...(options.requestId ? { requestId: options.requestId } : {}),
+          });
+          await waitForRetry(RETRY_BACKOFF_MS, options.signal);
+          return this.request(messages, tools, options, {
+            ...state,
+            timeoutRetry: 1,
+            timeoutMs: extendedMs,
+          });
+        }
         this.stats.failedRequests += 1;
         throw new AIProviderError({
           code: 'AI_UNAVAILABLE',
-          publicMessage: 'The AI service did not respond in time. Please try again.',
-          message: 'Ollama request timed out',
+          publicMessage: 'The local AI model took too long to respond. Please try again.',
+          message: `Ollama request timed out after ${timeoutMs}ms`,
+          details: { reason: 'TIMEOUT', timeoutMs },
           cause: error,
+        });
+      }
+      if (isAbortError(error)) {
+        // A user cancellation is not an AI outage; let the SSE handler close
+        // the stream without showing an error event.
+        this.stats.failedRequests += 1;
+        throw error;
+      }
+      if (state.networkRetry < this.options.maxRetries) {
+        await waitForRetry(RETRY_BACKOFF_MS * (state.networkRetry + 1), options.signal);
+        return this.request(messages, tools, options, {
+          ...state,
+          networkRetry: state.networkRetry + 1,
         });
       }
       this.stats.failedRequests += 1;
@@ -516,6 +556,7 @@ export class OllamaProvider implements AIProvider {
         code: 'AI_UNAVAILABLE',
         publicMessage: 'The AI service is unavailable. Please try again shortly.',
         message: 'Ollama network error',
+        details: { reason: 'NETWORK' },
         cause: error,
       });
     }
@@ -602,9 +643,12 @@ export class OllamaProvider implements AIProvider {
           message: `Ollama rejected image input: ${upstream}`,
         });
       }
-      if (response.status >= 500 && retry < this.options.maxRetries) {
-        await waitForRetry(RETRY_BACKOFF_MS * (retry + 1), options.signal);
-        return this.request(messages, tools, options, retry + 1);
+      if (response.status >= 500 && state.networkRetry < this.options.maxRetries) {
+        await waitForRetry(RETRY_BACKOFF_MS * (state.networkRetry + 1), options.signal);
+        return this.request(messages, tools, options, {
+          ...state,
+          networkRetry: state.networkRetry + 1,
+        });
       }
       this.stats.failedRequests += 1;
       throw new AIProviderError({

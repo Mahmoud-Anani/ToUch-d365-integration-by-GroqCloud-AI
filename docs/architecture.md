@@ -12,22 +12,34 @@ flowchart LR
   T --> M[Metadata catalog and query builder]
   M -->|OAuth bearer + OData GET| F[Dynamics 365 F&O]
   T --> N[Deterministic analytics]
-  C -->|loopback HTTP /api/chat| L[Ollama runtime\nconfigured local model profile]
+  C -->|loopback /api/chat, stream:false| L[Ollama runtime\nconfigured local model profile]
   A --> J[JSON conversation and metadata files\nor in-memory options]
   A --> W[WebSocket device pairing\nLAN phone scanner]
   A --> X[Spreadsheet parse/export]
-  T --> P[Local stdio MCP server\nshared tool registry]
+  T --> P[Local stdio MCP server\nshared tool registry, fixed identity]
 ```
 
 The VM placement described by business context is not represented by code: the process needs routable configured D365 and loopback Ollama endpoints. A local Ollama URL resolves from the Node host's perspective. If Ollama is on a separate VM, this current loopback-only validation prevents direct remote access; any topology change is an architecture/security decision, not a code assumption.
 
+`src/runtime.ts:76–176` composes the service graph in one Node process: config/logger → token provider → D365 client → metadata service → query builder → analytics → dashboard, financial leakage, tools, agent, chat and conversation store. There is no external database, queue or distributed cache in the inspected runtime.
+
 ## Startup and request lifecycle
 
-`server.ts` → `createConfig()` → `createRuntime()` → `createApp()` → optional TLS HTTP server → attach WebSocket → listen. D365 metadata warm-up runs asynchronously after listening. Graceful shutdown closes sockets/server and has a 10-second forced exit.
+`src/server.ts` → `createConfig()` → `createRuntime()` → `createApp()` → optional TLS HTTP server → attach WebSocket → listen. D365 metadata warm-up runs asynchronously after listening. Graceful shutdown closes sockets/server and has a 10-second forced exit.
 
-Normal protected API path: request ID → security headers → JSON parser/body limit → same-origin guard → session identity middleware → global rate limit → `requireSession` for `/api` → route-specific chat/device/upload limit → route validation → service → safe error mapping. Login routes are mounted before the general protected API boundary. `/api/health` and the pairing callback are registered before `requireSession` and are public; the pairing token is its capability check. Review health response and LAN exposure in deployment.
+Normal protected API path (`src/app.ts:120–198`): request ID → security headers → JSON parser/body limit → same-origin guard → auth identity middleware → auth router → global rate limit → public pairing callback → `requireSession` for remaining `/api` routes → route-specific chat/device/upload limit → route validation → service → safe error mapping. Login routes are mounted before the general protected API boundary.
 
-Chat path: user message/attachments/model → ownership and size checks in ChatService → prompt and conservative intent routing → registered tool schemas → model tool call → allow-listed server executor → metadata/query validation → D365 GET → bounded result → deterministic calculations as appropriate → model explanation → conversation persistence → public response. SSE sends status updates with internal tool and entity details stripped. Sources and data completeness should remain explicit in UX.
+### Route boundary evidence
+
+| Boundary | Evidence | Consequence |
+|---|---|---|
+| Public health | `src/app.ts:124–158`, before `app.use(authMiddleware...)` at `:170` and `requireSession` at `:198` | Unauthenticated callers can read generic readiness, version, uptime and selected startup warnings. |
+| Public auth and pairing callback | auth router mounted at `src/app.ts:171–179`; pairing callback at `:187–197` | Login/logout/me and the token-bearing pair callback are intentionally public. |
+| Session-only `/api` | `src/app.ts:198` | Any valid session can reach dashboard, metadata, chat, leakage, spreadsheets and legacy `/api/users`; no route-level role guard was found. |
+| Protected model catalog | `src/app.ts:200–206` | Actual configured model identifiers stay behind auth, unlike the generic health AI status. |
+| Static/login pages | `src/app.ts:614–673` | Explicit public static allowlist; other HTML requests redirect to login or are served when authenticated. |
+
+Chat path: user message/attachments/model → ownership and size checks in `ChatService` → prompt and conservative intent routing → registered tool schemas → model tool call → allow-listed server executor → metadata/query validation → D365 GET → bounded result → deterministic calculations as appropriate → model explanation → conversation persistence → public response. SSE sends `ready`, redacted `status`, then `final` or `error` (`src/app.ts:419–492`); it is status streaming, not partial-token streaming (`src/ai/ollama.ts:471`). Sources and data completeness should remain explicit in UX.
 
 ## Data ownership and trust boundaries
 
@@ -37,9 +49,11 @@ Chat path: user message/attachments/model → ownership and size checks in ChatS
 | Model answer | Local Ollama | Generated from prompt and supplied tool/file context | Untrusted explanation; it must not authorize queries or become the numerical source. |
 | User accounts | Local JSON file | Scrypt hashes, in-memory loaded directory | Secure file ACL and provisioning/rotation are operational requirements. |
 | Sessions and rate limits | Node process memory plus signed cookie | Stateless HMAC session token; in-process limiter | No centralized revocation store or cross-instance state. |
-| Conversations/cache/audit | Local files when enabled | JSON cache/store and optional JSONL events | Protect filesystem, retention, backup and deletion policies. |
+| Conversations/cache/audit | Local files when enabled | JSON cache/store and optional JSONL events; `writeChain` is instance-local (`src/chat/store.ts:71–75,193–224`) | Protect filesystem, retention, backup and deletion policies; one process must own the file. |
 | Uploaded files | Authenticated browser user | Parsed within configured limits; selected workbook data can enter model context | Treat as unverified and potentially malicious/inaccurate. |
+| Exported workbook rows | Browser request body | Bounded, escaped and formatted server-side (`src/dashboard/excel.ts:5–13,113–127`) | Rows are not re-queried; provenance label must not overstate verification. |
 | Mobile scan messages | Paired local device | Pairing token, owner-bound session, WebSocket | LAN reachability and device identity are security boundaries. |
+| MCP tool calls | Local stdio client | Shared tool registry with fixed `userId: 'local-mcp-client'` and suppressed audit (`src/mcp/local-server.ts:10–15,29–34`) | Local process is a privileged trust boundary; per-client identity/audit is absent. |
 
 ## ERP retrieval flow
 
@@ -55,7 +69,7 @@ sequenceDiagram
   S->>Q: entity, fields and filters
   Q->>Q: resolve metadata and validate policy
   Q->>O: validated query
-  O->>I: client-credentials token (cached; retry network errors)
+  O->>I: client-credentials token (cached; network retry)
   I-->>O: bearer token
   O->>F: GET /data/{EntitySet} with timeout and size limit
   F-->>O: OData JSON / nextLink / count
@@ -64,7 +78,9 @@ sequenceDiagram
   S-->>B: transformed response / deterministic metrics
 ```
 
-`src/d365/client.ts` has GET-only request construction, URL/entity-name validation, response byte limits, timeout/cancellation, and one token refresh retry for D365 401. `fetchAllPages` uses `$count`, `$top/$skip` or validated next links and reports completeness. Token acquisition in `src/d365/auth.ts` retries network failures up to three times with short backoff; this is not a general D365 5xx retry policy.
+`src/d365/client.ts` has GET-only request construction (`origin/data` base), entity-name validation (`:165–184`), response byte limits (`:58–93`), timeout/cancellation (`:392–397,441–455`), nextLink origin/path pinning (`:95–107,350–356`) and one token refresh retry after D365 401 (`:425–432`). `fetchAllPages()` uses `$count`, `$top/$skip` or validated next links and reports `complete`, `scanned` and `totalMatches` (`:272–358`).
+
+Token acquisition (`src/d365/auth.ts`): cached value with 60-second expiry skew (`:31,80–90`), concurrent refresh deduplication (`:97–107`), invalidation only for the failed token (`:110–116`), form-encoded client-credentials POST (`:136–160`), up to three attempts for network-level errors with short backoff (`:144–176`), structured failures for OAuth rejections (`:185–208`) and no token/secret logging. Static bearer mode has no expiry. A legacy `/api/users` endpoint calls the raw `UserODatasCollection` directly (`src/app.ts:496–502`) and is not part of the governed dashboard flow.
 
 ## AI analytical flow
 
@@ -78,7 +94,7 @@ sequenceDiagram
   participant L as Ollama
   U->>H: question, optional image/workbook, model
   H->>A: bounded conversation context
-  A->>L: prompt and registered tools
+  A->>L: prompt and registered tools (non-streaming)
   L-->>A: answer or candidate tool call
   A->>R: registered name and arguments only
   R->>D: validated read-only request
@@ -90,15 +106,33 @@ sequenceDiagram
   H-->>U: safe progress then final answer
 ```
 
-This is a single active local model profile per request, not a multi-model orchestrator. `AI_MODEL_REGISTRY` can expose profiles in a selector; task labels/capability flags are not proof of performance. Source model files name Qwen3.5-4B Q4_K_M with a vision projector and Phi-4-mini-instruct Q8_0 as text-only, but the absolute GGUF paths and runtime inventory are machine-specific and not independently verified here.
+This is a single active local model profile per request, not a multi-model orchestrator. `AI_MODEL_REGISTRY` can expose profiles in a selector; task labels/capability flags are not proof of performance. Registry configuration is read in `src/config.ts:97,308,343–350`; Modelfiles refer to machine-specific local paths and are not portable deployment manifests.
+
+The agent uses deterministic evidence gates: partial-notice and answer guards (`src/ai/agent.ts:81–89,99–120`), bounded tool calls/iterations (`:69–75`), forced retrieval when a lookup needs ERP evidence (`:660–720`) and guarded finalization (`:848`). `scripts/eval-six-chats.ts` records answers, tools, sources and timing but has no scoring rubric.
 
 ## Authentication / error flow
 
-Login validates a file-backed user using scrypt and issues a stateless HMAC-SHA256 token in an HttpOnly, SameSite=Lax cookie (Secure when configured). Auth middleware re-resolves the user on each request. Same-origin checks protect state-changing browser requests. Errors become typed public error bodies; request IDs are returned for support. The current `admin`/`analyst`/`viewer` role labels are not evidence of a complete business-domain authorization matrix.
+Login validates a file-backed user using scrypt and issues a stateless HMAC-SHA256 token in an HttpOnly, SameSite=Lax cookie (Secure when configured). Auth middleware re-resolves the user on each request. Same-origin checks protect state-changing browser requests, but requests without Origin/Sec-Fetch-Site are allowed by design (`src/http/security.ts:42–76`). Errors become typed public error bodies with request IDs (`src/app.ts:675–710`). The current `admin`/`analyst`/`viewer` role labels are not evidence of a complete business-domain authorization matrix.
 
 ## Report/export flow
 
-Dashboard selection → authenticated export route → server-side `DashboardService.exportRecords` → ExcelJS workbook → no-store XLSX response. Spreadsheet upload is parsed into bounded tables/text. Do not treat workbook content as canonical ERP data; source dates, units, currencies and reconciliation must be visible in any future report.
+Dashboard selection → authenticated export route → `DashboardService.exportRecords` → `buildRecordsWorkbook` → no-store XLSX response. Browser-selected rows and columns are bounded, validated for field-name shape and escaped against spreadsheet formulas (`src/dashboard/excel.ts`), but they are not re-queried from D365. Workbook upload is parsed into bounded tables/text. Neither uploaded nor exported data should be treated as canonical ERP evidence without source time, filters and completeness.
+
+## Source evidence index
+
+| Topic | Primary evidence | Status |
+|---|---|---|
+| Middleware/route order and public boundaries | `src/app.ts:114–206,608–673` | Implemented, source verified |
+| Session-only authorization; no route role guard | `src/app.ts:198`; `src/auth/users.ts:6,89–94` | Implemented gap, source verified |
+| Health readiness and constant AI configuration | `src/app.ts:124–158`; `src/runtime.ts:251` | Implemented gap, source verified |
+| D365 OAuth/OData safety | `src/d365/auth.ts:31–221`; `src/d365/client.ts:58–107,165–184,272–432` | Implemented, source verified; live unknown |
+| Query validation | `src/query/builder.ts:99–433`; `src/query/filter.ts:38–341` | Implemented, source verified |
+| Metadata cache and stale fallback | `src/metadata/service.ts:64–146` | Implemented, source verified |
+| Fixed dashboard coverage | `src/dashboard/modules.ts:32–264` | 15 entity sets, source verified |
+| Deterministic leakage degradation | `src/financial-leakage/service.ts:279–833` | Implemented, source verified |
+| Local AI evidence gates and non-streaming call | `src/ai/agent.ts:69–120,660–848`; `src/ai/ollama.ts:471,486` | Implemented, source verified |
+| MCP trust boundary | `src/mcp/local-server.ts:10–39` | Implemented gap, source verified |
+| Frontend localization/navigation defects | `public/index.html:112–113,394–409,466–467`; `public/app.js:834–843,1336–1459,5166–5168` | Implemented defect, source verified |
 
 ## Future target architecture (proposal)
 

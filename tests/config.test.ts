@@ -196,7 +196,7 @@ describe('createConfig', () => {
     expect(config.ai.maxHistoryMessages).toBe(6);
     expect(config.ai.maxToolResultRows).toBe(20);
     expect(config.ai.maxSchemaFields).toBe(60);
-    expect(config.ai.timeoutMs).toBe(120_000);
+    expect(config.ai.timeoutMs).toBe(300_000);
     expect(config.ai.thinking).toBe(false);
 
     const configured = createConfig(testEnv({ OLLAMA_MAX_COMPLETION_TOKENS: '9000' }));

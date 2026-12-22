@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "smoke:d365": "node --use-system-ca --import tsx scripts/smoke-d365.ts",
     "smoke:ollama": "tsx scripts/smoke-ollama.ts",
+    "setup:ollama": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-ollama.ps1",
     "eval:chats": "node --use-system-ca --import tsx scripts/eval-six-chats.ts",
     "hash-password": "tsx scripts/hash-password.ts"
   },

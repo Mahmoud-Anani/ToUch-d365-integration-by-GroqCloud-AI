@@ -307,7 +307,7 @@ function modelRegistryFromEnv(env: EnvLike, warnings: string[]): LocalModelEntry
         label: str(env, 'OLLAMA_MODEL_LABEL') || fallbackModel,
         role: 'generalist',
         enabled: true,
-        timeoutMs: clamp(int(env, 'OLLAMA_TIMEOUT', 120_000), 1_000, 600_000),
+        timeoutMs: clamp(int(env, 'OLLAMA_TIMEOUT', 300_000), 1_000, 600_000),
         temperature: Math.min(2, Math.max(0, Number(str(env, 'OLLAMA_TEMPERATURE', '0.2')) || 0.2)),
         contextWindow: fallbackCtx,
         supportsTools: true,
@@ -349,7 +349,7 @@ function modelRegistryFromEnv(env: EnvLike, warnings: string[]): LocalModelEntry
       label: labelValue || model,
       role: roleValue || 'generalist',
       enabled: record.enabled === undefined ? true : record.enabled === true,
-      timeoutMs: clampNumber(record.timeoutMs, 1_000, 600_000, clamp(int(env, 'OLLAMA_TIMEOUT', 120_000), 1_000, 600_000)),
+      timeoutMs: clampNumber(record.timeoutMs, 1_000, 600_000, clamp(int(env, 'OLLAMA_TIMEOUT', 300_000), 1_000, 600_000)),
       temperature: (() => {
         const raw = typeof record.temperature === 'number' ? record.temperature : Number(record.temperature);
         const fallback = Number(str(env, 'OLLAMA_TEMPERATURE', '0.2')) || 0.2;

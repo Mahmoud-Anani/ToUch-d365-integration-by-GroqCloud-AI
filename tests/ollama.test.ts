@@ -304,6 +304,45 @@ describe('OllamaProvider', () => {
     expect(error.publicMessage).not.toMatch(/d365-local|C:|ollama|127\.0\.0\.1|local/i);
   });
 
+  it('retries a local-model timeout once with an extended budget', async () => {
+    const timedOut = (): Error => Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+    const fetchImpl = vi.fn<FetchImpl>()
+      .mockRejectedValueOnce(timedOut())
+      .mockResolvedValueOnce(jsonResponse({ message: { role: 'assistant', content: 'Recovered' } }));
+    const provider = createProvider(fetchImpl, { timeoutMs: 5_000 });
+
+    const result = await provider.generateResponse([{ role: 'user', content: 'Hi' }]);
+
+    expect(result.content).toBe('Recovered');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a second timeout as a timeout instead of retrying as a network error', async () => {
+    const timedOut = (): Error => Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+    const fetchImpl = vi.fn<FetchImpl>().mockRejectedValue(timedOut());
+    const provider = createProvider(fetchImpl, { timeoutMs: 5_000 });
+
+    const error = (await provider
+      .generateResponse([{ role: 'user', content: 'Hi' }])
+      .catch((reason: unknown) => reason)) as AIProviderError;
+
+    expect(error.code).toBe('AI_UNAVAILABLE');
+    expect(error.publicMessage).toMatch(/took too long/i);
+    expect(error.details).toMatchObject({ reason: 'TIMEOUT', timeoutMs: 300_000 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not turn a user cancellation into an AI outage', async () => {
+    const cancelled = Object.assign(new Error('cancelled'), { name: 'AbortError' });
+    const fetchImpl = vi.fn<FetchImpl>().mockRejectedValueOnce(cancelled);
+    const provider = createProvider(fetchImpl);
+
+    await expect(provider.generateResponse([{ role: 'user', content: 'Hi' }])).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('maps a runner error returned in a 200 body to a safe public error', async () => {
     const provider = createProvider(vi.fn<FetchImpl>(async () =>
       jsonResponse({ error: 'System message must be at the beginning.' }),

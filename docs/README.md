@@ -11,8 +11,13 @@ This documentation records the repository state inspected on 21 December 2026. C
 - [Security, reliability, performance, and testing](quality-and-migration.md)
 - [Company and industry research](research.md)
 - [Feature recommendation register](feature-recommendations.md)
+- [Detailed feature specifications (full template)](feature-specifications.md)
+- [Practicality checks for proposed features](feature-decision-checks.md)
+- [Security, reliability and performance findings register](findings-register.md)
+- [Configuration and environment reference](configuration-reference.md)
 - [Product Vision: Touch El Zenouki – Intelligent Manufacturing & Decision Support Platform](product-vision.md)
 - [Discovery quality report and open questions](quality-report.md)
+- [Final discovery and assessment report](final-report.md)
 
 The root [README.md](../README.md) remains the fuller operational quick start. It predates some of the current UI and has a few statements that should be reconciled (notably model selection and test counts); this discovery set does not replace deployment instructions.
 
