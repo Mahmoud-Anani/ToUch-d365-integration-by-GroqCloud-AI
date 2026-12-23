@@ -18,6 +18,7 @@ import { SessionService } from './auth/session';
 import { DashboardService } from './dashboard/service';
 import { DeviceConnectionService } from './device-connections/service';
 import { FinancialLeakageService } from './financial-leakage/service';
+import { IntelligenceService } from './intelligence/service';
 
 export interface RuntimeOptions {
   fetchImpl?: FetchLike;
@@ -25,6 +26,7 @@ export interface RuntimeOptions {
   conversationStore?: ConversationStore;
   initialCatalog?: MetadataCatalogData;
   logger?: Logger;
+  intelligenceHistoryFilePath?: string;
 }
 
 export interface AppServices {
@@ -46,6 +48,7 @@ export interface AppServices {
   dashboard: DashboardService;
   deviceConnections: DeviceConnectionService;
   financialLeakage: FinancialLeakageService;
+  intelligence: IntelligenceService;
   aiConfigured: boolean;
   d365Configured: boolean;
   d365AuthMode: 'clientCredentials' | 'static' | 'none';
@@ -160,6 +163,14 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     logger,
     thresholds: config.financialLeakage,
   });
+  const intelligence = new IntelligenceService({
+    client,
+    metadata,
+    queryBuilder,
+    config,
+    logger,
+    ...(options.intelligenceHistoryFilePath ? { historyFilePath: options.intelligenceHistoryFilePath } : {}),
+  });
 
   const activeModelEntry =
     config.ai.modelRegistry.find((entry) => entry.model === config.ai.model) ??
@@ -248,7 +259,8 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     dashboard,
     deviceConnections,
     financialLeakage,
-    aiConfigured: true,
+    intelligence,
+    aiConfigured: Boolean(options.aiProvider) || Boolean(config.ai.baseUrl),
     d365Configured,
     d365AuthMode: token.mode,
     startedAt: Date.now(),

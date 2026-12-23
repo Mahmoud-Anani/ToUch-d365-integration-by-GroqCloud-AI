@@ -21,6 +21,7 @@ import { findDashboardModule } from './dashboard/modules';
 import { discoverLanIpv4, isPrivateLanIpv4 } from './device-connections/network';
 import { UPLOAD_SCAN_MODEL_ID, parseUploadedWorkbook } from './spreadsheet/service';
 import { buildUploadWorkbook } from './spreadsheet/excel';
+import { registerIntelligenceRoutes } from './http/intelligence-routes';
 
 const VERSION = '2.0.0';
 const MAX_METADATA_QUERY = 200;
@@ -577,6 +578,8 @@ export function createApp(services: AppServices): Express {
       res.json(dashboard);
     }),
   );
+
+  registerIntelligenceRoutes(app, services);
 
   app.post(
     '/api/spreadsheets/upload',

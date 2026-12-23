@@ -260,6 +260,52 @@
       category_organization: 'Organization',
       status_ok: 'Live',
       status_partial: 'Partial',
+      nav_intelligence: 'Intelligence Center',
+      intelligence_nav_badge: 'AI',
+      view_intelligence_title: 'Manufacturing Intelligence Center',
+      view_intelligence_subtitle: 'Live D365 ERP · Optimization, prediction, leakage, assistants and reports',
+      leakage_title: 'Financial Leakage Detector',
+      leakage_hint: 'Deterministic, read-only detection of margin, cost, and inventory leakage signals from D365 data.',
+      leakage_from: 'From',
+      leakage_to: 'To',
+      leakage_compare_from: 'Compare from',
+      leakage_compare_to: 'Compare to',
+      leakage_company: 'Company',
+      leakage_apply: 'Apply',
+      leakage_reset: 'Reset',
+      leakage_estimated: 'estimated',
+      leakage_kpi_exposure: 'Identified exposure',
+      leakage_kpi_exposure_meta: 'Estimated financial exposure across detected signals',
+      leakage_kpi_issues: 'Detected issues',
+      leakage_kpi_issues_meta: 'Total leakage signals in the selected period',
+      leakage_kpi_high_risk: 'High risk',
+      leakage_kpi_high_risk_meta: 'Critical or high severity findings',
+      leakage_kpi_margin: 'Declining margins',
+      leakage_kpi_margin_meta: 'Products with falling margin',
+      leakage_kpi_purchase: 'Purchase anomalies',
+      leakage_kpi_purchase_meta: 'Unusual purchase cost increases',
+      leakage_kpi_customers: 'Low-profit customers',
+      leakage_kpi_customers_meta: 'Customers with low profitability',
+      leakage_kpi_production: 'Cost overruns',
+      leakage_kpi_production_meta: 'Production orders above estimated cost',
+      leakage_kpi_inventory: 'Inefficient stock',
+      leakage_kpi_inventory_meta: 'Inventory items with excess or slow movement',
+      leakage_issues: 'Issues',
+      leakage_high_risk: 'High risk',
+      leakage_exposure: 'Exposure',
+      leakage_col_category: 'Category',
+      leakage_col_affected: 'Affected',
+      leakage_col_current: 'Current',
+      leakage_col_prev: 'Previous / benchmark',
+      leakage_col_impact: 'Impact',
+      leakage_col_variance: 'Variance',
+      leakage_col_severity: 'Severity',
+      leakage_no_issues: 'No leakage issues detected for these filters.',
+      leakage_unavailable: 'Leakage data is currently unavailable.',
+      leakage_detected_at: 'Detected at',
+      leakage_source_records: 'Source records',
+      leakage_issue: 'Leakage issue',
+      modal_close: 'Close',
     },
     ar: {
       skip: 'انتقل إلى حقل الرسالة',
@@ -514,6 +560,52 @@
       category_organization: 'التنظيم',
       status_ok: 'مباشر',
       status_partial: 'جزئي',
+      nav_intelligence: 'مركز الذكاء',
+      intelligence_nav_badge: 'ذكاء',
+      view_intelligence_title: 'مركز ذكاء التصنيع',
+      view_intelligence_subtitle: 'بيانات D365 المباشرة · التحسين والتنبؤ والتسرب والمساعدون والتقارير',
+      leakage_title: 'كاشف التسرب المالي',
+      leakage_hint: 'رصد حتمي للقراءة فقط لإشارات تسرب الهوامش والتكاليف والمخزون من بيانات D365.',
+      leakage_from: 'من',
+      leakage_to: 'إلى',
+      leakage_compare_from: 'مقارنة من',
+      leakage_compare_to: 'مقارنة إلى',
+      leakage_company: 'الشركة',
+      leakage_apply: 'تطبيق',
+      leakage_reset: 'إعادة تعيين',
+      leakage_estimated: 'تقديري',
+      leakage_kpi_exposure: 'التعرض المالي المحدد',
+      leakage_kpi_exposure_meta: 'التعرض المالي التقديري عبر الإشارات المكتشفة',
+      leakage_kpi_issues: 'المشكلات المكتشفة',
+      leakage_kpi_issues_meta: 'إجمالي إشارات التسرب في الفترة المحددة',
+      leakage_kpi_high_risk: 'عالية الخطورة',
+      leakage_kpi_high_risk_meta: 'النتائج الحرجة أو عالية الخطورة',
+      leakage_kpi_margin: 'تراجع الهوامش',
+      leakage_kpi_margin_meta: 'المنتجات التي انخفض هامشها',
+      leakage_kpi_purchase: 'شذوذ المشتريات',
+      leakage_kpi_purchase_meta: 'زيادات غير معتادة في تكلفة الشراء',
+      leakage_kpi_customers: 'عملاء منخفضو الربحية',
+      leakage_kpi_customers_meta: 'العملاء ذوو الربحية المنخفضة',
+      leakage_kpi_production: 'تجاوزات التكلفة',
+      leakage_kpi_production_meta: 'أوامر إنتاج تجاوزت التكلفة المقدرة',
+      leakage_kpi_inventory: 'مخزون غير كفء',
+      leakage_kpi_inventory_meta: 'أصناف المخزون الفائض أو بطيئة الحركة',
+      leakage_issues: 'المشكلات',
+      leakage_high_risk: 'عالية الخطورة',
+      leakage_exposure: 'التعرض',
+      leakage_col_category: 'الفئة',
+      leakage_col_affected: 'العنصر المتأثر',
+      leakage_col_current: 'الحالي',
+      leakage_col_prev: 'السابق / المرجع',
+      leakage_col_impact: 'الأثر',
+      leakage_col_variance: 'الانحراف',
+      leakage_col_severity: 'الخطورة',
+      leakage_no_issues: 'لم تُكتشف إشارات تسرب لهذه الفلاتر.',
+      leakage_unavailable: 'بيانات التسرب غير متاحة حالياً.',
+      leakage_detected_at: 'وقت الرصد',
+      leakage_source_records: 'السجلات المصدرية',
+      leakage_issue: 'إشارة تسرب',
+      modal_close: 'إغلاق',
     },
   };
 
@@ -679,6 +771,7 @@
     sidebarClose: $('sidebar-close'),
     menuToggle: $('menu-toggle'),
     dashboardNav: $('dashboard-nav'),
+    intelligenceNav: $('intelligence-nav'),
     spreadsheetNav: $('spreadsheet-nav'),
     chatNav: $('chat-nav'),
     conversationSection: $('conversation-section'),
@@ -699,6 +792,7 @@
     langToggle: $('lang-toggle'),
     themeToggle: $('theme-toggle'),
     dashboardView: $('dashboard-view'),
+    intelligenceView: $('intelligence-view'),
     moduleView: $('module-view'),
     spreadsheetView: $('spreadsheet-view'),
     dashboardScroll: $('dashboard-scroll'),
@@ -1076,6 +1170,9 @@
     renderAccount();
     renderDashboard();
     renderSpreadsheet();
+    if (window.TouchIntelligence && typeof window.TouchIntelligence.onLanguage === 'function') {
+      window.TouchIntelligence.onLanguage(state.lang);
+    }
     if (state.current && !state.sending && state.view === 'chat') renderConversation(state.current);
   }
 
@@ -1090,7 +1187,9 @@
           ? moduleTitle
           : state.view === 'spreadsheet'
             ? t('view_spreadsheet_title')
-            : t('view_chat_title');
+            : state.view === 'intelligence'
+              ? t('view_intelligence_title')
+              : t('view_chat_title');
     document.title = `${t('brand')} · ${viewTitle}`;
     if (state.view === 'dashboard') {
       dom.viewTitle.textContent = t('view_dashboard_title');
@@ -1105,6 +1204,11 @@
     if (state.view === 'spreadsheet') {
       dom.viewTitle.textContent = t('view_spreadsheet_title');
       dom.viewSubtitle.textContent = t('view_spreadsheet_subtitle');
+      return;
+    }
+    if (state.view === 'intelligence') {
+      dom.viewTitle.textContent = t('view_intelligence_title');
+      dom.viewSubtitle.textContent = t('view_intelligence_subtitle');
       return;
     }
     dom.viewTitle.textContent = state.current ? state.current.title : t('view_chat_title');
@@ -1190,7 +1294,7 @@
   // --- View switching ------------------------------------------------------
 
   function setView(view, options) {
-    const next = ['chat', 'module', 'spreadsheet'].includes(view) ? view : 'dashboard';
+    const next = ['chat', 'module', 'spreadsheet', 'intelligence'].includes(view) ? view : 'dashboard';
     const settings = options || {};
     if (next !== 'module' && state.activeModule) {
       cancelModuleSearchTimer();
@@ -1205,15 +1309,19 @@
     }
     state.view = next;
     dom.dashboardView.hidden = next !== 'dashboard';
+    dom.intelligenceView.hidden = next !== 'intelligence';
     dom.moduleView.hidden = next !== 'module';
     dom.spreadsheetView.hidden = next !== 'spreadsheet';
     dom.chatView.hidden = next !== 'chat';
     dom.conversationSection.hidden = next !== 'chat';
     dom.dashboardNav.classList.toggle('active', next === 'dashboard');
+    dom.intelligenceNav.classList.toggle('active', next === 'intelligence');
     dom.spreadsheetNav.classList.toggle('active', next === 'spreadsheet');
     dom.chatNav.classList.toggle('active', next === 'chat');
     if (next === 'dashboard') dom.dashboardNav.setAttribute('aria-current', 'page');
     else dom.dashboardNav.removeAttribute('aria-current');
+    if (next === 'intelligence') dom.intelligenceNav.setAttribute('aria-current', 'page');
+    else dom.intelligenceNav.removeAttribute('aria-current');
     if (next === 'spreadsheet') dom.spreadsheetNav.setAttribute('aria-current', 'page');
     else dom.spreadsheetNav.removeAttribute('aria-current');
     if (next === 'chat') dom.chatNav.setAttribute('aria-current', 'page');
@@ -1229,6 +1337,9 @@
       }
     } else if (next === 'spreadsheet') {
       renderSpreadsheet();
+    }
+    if (window.TouchIntelligence && typeof window.TouchIntelligence.onView === 'function') {
+      window.TouchIntelligence.onView(next);
     }
   }
 
@@ -5130,6 +5241,8 @@
         try { openModule(decodeURIComponent(match[1])); } catch { setView('dashboard', { silent: true }); }
       } else if (window.location.pathname === '/spreadsheet') {
         setView('spreadsheet', { silent: true });
+      } else if (window.location.pathname === '/intelligence') {
+        setView('intelligence', { silent: true });
       } else if (state.activeModule) {
         closeModule();
       } else if (state.view === 'spreadsheet') {
@@ -5162,6 +5275,7 @@
 
     dom.newChat.addEventListener('click', newChat);
     dom.dashboardNav.addEventListener('click', () => setView('dashboard'));
+    dom.intelligenceNav.addEventListener('click', () => setView('intelligence'));
     dom.spreadsheetNav.addEventListener('click', openSpreadsheet);
     // chatNav and dashboardGoChat are hidden: dashboard is the only primary view
     if (dom.chatNav && !dom.chatNav.hidden) dom.chatNav.addEventListener('click', () => setView('chat'));
@@ -5441,12 +5555,23 @@
     if (await redirectFromStaticPreview()) return;
     if (!(await loadSession())) return;
 
+    if (window.TouchIntelligence && typeof window.TouchIntelligence.mount === 'function') {
+      window.TouchIntelligence.mount({
+        t,
+        toast,
+        getLang: () => state.lang,
+        getRole: () => (state.user && state.user.role) || 'viewer',
+      });
+    }
+
     await loadModels();
     await loadHealth();
     await loadDashboard();
     void preloadDashboardModuleRecords();
     if (window.location.pathname === '/spreadsheet') {
       setView('spreadsheet', { silent: true });
+    } else if (window.location.pathname === '/intelligence') {
+      setView('intelligence', { silent: true });
     }
     const moduleRoute = window.location.pathname.match(/^\/modules\/([^/]+)\/?$/);
     if (moduleRoute) {

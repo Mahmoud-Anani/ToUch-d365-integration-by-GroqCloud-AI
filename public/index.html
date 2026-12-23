@@ -14,6 +14,7 @@
     <title>Touch El-Zanouki | D365 Integration Dashboard</title>
     <link rel="icon" type="image/png" href="./touch-logo.png" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./intelligence.css" />
   </head>
   <body>
     <a class="skip-link" href="#main-content" data-i18n="skip">Skip to content</a>
@@ -90,6 +91,24 @@
               <rect x="3" y="13" width="8" height="8" rx="2"></rect>
             </svg>
             <span data-i18n="nav_dashboard">Dashboard</span>
+          </button>
+          <button class="workspace-link featured" id="intelligence-nav" type="button">
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 17l6-6 4 4 8-8"></path>
+              <path d="M15 7h6v6"></path>
+            </svg>
+            <span data-i18n="nav_intelligence">Intelligence Center</span>
+            <span class="workspace-link-badge" data-i18n="intelligence_nav_badge">AI</span>
           </button>
           <button class="workspace-link featured" id="spreadsheet-nav" type="button">
             <svg
@@ -506,6 +525,10 @@
           </div>
         </div>
 
+        <div class="view intelligence-view" id="intelligence-view" hidden>
+          <div class="intelligence-shell" id="intelligence-shell" aria-live="polite"></div>
+        </div>
+
         <div class="view module-view" id="module-view" hidden>
           <section
             class="module-browser"
@@ -888,6 +911,7 @@
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
     <script src="./zxing-browser.min.js" defer></script>
+    <script src="./intelligence.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>
