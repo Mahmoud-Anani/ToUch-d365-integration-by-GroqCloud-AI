@@ -25,8 +25,8 @@ import { solveProductionSchedule, type SchedulingOptions, type SchedulingResult 
 import { optimizeProcurement, type ProcurementOptions, type ProcurementResult } from './or/procurement';
 import { optimizeWorkforce, type WorkforceOptions, type WorkforceResult } from './or/workforce';
 import { optimizeFinancial, type FinancialResult } from './or/financial';
-import { simulateScenario, type ScenarioParameters, type ScenarioResult } from './or/scenarios';
-import { OptimizationHistory, type HistoryEntry } from './or/history';
+import { simulateScenario, type ScenarioParameters } from './or/scenarios';
+import { OptimizationHistory } from './or/history';
 import { buildPredictiveIntelligence, type PredictiveResult } from './predictive';
 import { detectManufacturingLeakage, type LeakageDetectionResult } from './leakage';
 import { ASSISTANTS, answerAsAssistant, findAssistant, type AssistantAnswer } from './assistants';
@@ -266,7 +266,7 @@ export class IntelligenceService {
 
   async assistants(force = false) {
     await this.getFoundation(force);
-    return ASSISTANTS.map(({ minRole, ...rest }) => rest);
+    return ASSISTANTS.map(({ minRole: _minRole, ...rest }) => rest);
   }
 
   async askAssistant(

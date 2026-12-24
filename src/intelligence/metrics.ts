@@ -228,7 +228,7 @@ export function computeManufacturingFacts(
   for (const tx of data.productionRouteTransactions.rows) {
     const opKey = `${str(tx.OperationId)}|${num(tx.OperationNumber)}|${str(tx.OperationResourceId)}`;
     let orderNumber = '';
-    for (const [key, op] of routeOpsByOrderOp) {
+    for (const op of routeOpsByOrderOp.values()) {
       if (`${str(op.OperationId)}|${num(op.OperationNumber)}|${str(op.CostingOperationResourceId)}` === opKey) {
         orderNumber = str(op.ProductionOrderNumber);
         break;
@@ -588,7 +588,7 @@ export interface KpiDefinition {
   detail?: string;
 }
 
-export function buildExecutiveKpis(facts: ManufacturingFacts, data: ManufacturingDataset): KpiDefinition[] {
+export function buildExecutiveKpis(facts: ManufacturingFacts, _data: ManufacturingDataset): KpiDefinition[] {
   const closed = facts.orders.filter((o) => o.endedDate !== null);
   const late = closed.filter((o) => o.late);
   const totalScheduled = facts.orders.reduce((s, o) => s + o.scheduledQty, 0);

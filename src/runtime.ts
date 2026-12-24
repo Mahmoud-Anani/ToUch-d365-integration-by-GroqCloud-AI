@@ -3,9 +3,9 @@ import type { AppConfig } from './config';
 import { ConfigurationError } from './errors';
 import { createLogger, type Logger } from './logger';
 import { TokenProvider, type FetchLike, type TokenSource } from './d365/auth';
-import { D365Client } from './d365/client';
+import { D365ODataProvider, type ErpDataProvider } from './d365/client';
 import { StagingStore } from './data-source/staging-store';
-import { StagingClient } from './data-source/staging-client';
+import { StagingJsonProvider } from './data-source/staging-client';
 import { DataSourceRouter } from './data-source/router';
 import { MetadataService } from './metadata/service';
 import { QueryBuilder } from './query/builder';
@@ -37,7 +37,7 @@ export interface AppServices {
   config: AppConfig;
   logger: Logger;
   metadata: MetadataService;
-  client: D365Client;
+  client: ErpDataProvider;
   dataSource: DataSourceRouter;
   queryBuilder: QueryBuilder;
   analytics: AnalyticsEngine;
@@ -144,7 +144,7 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
   const token = createTokenSource(config, logger, options.fetchImpl);
   const d365Configured = Boolean(config.d365.baseUrl) && token.mode !== 'none';
 
-  const client = new D365Client({
+  const client = new D365ODataProvider({
     baseUrl: config.d365.baseUrl || 'https://localhost',
     tokenProvider: token.source,
     timeoutMs: config.d365.requestTimeoutMs,
@@ -155,7 +155,7 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
 
   const stagingStore = createStagingStore(config, logger);
   const staging = stagingStore
-    ? new StagingClient(stagingStore, { baseUrl: `staging://${config.dataSource.stagingDir}` })
+    ? new StagingJsonProvider(stagingStore, { baseUrl: `staging://${config.dataSource.stagingDir}` })
     : undefined;
   const dataSource = new DataSourceRouter(client, staging, {
     defaultMode: config.dataSource.mode,

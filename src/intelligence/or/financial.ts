@@ -1,7 +1,7 @@
 import { num, round, str, type ManufacturingDataset } from '../erp';
 import type { ManufacturingFacts } from '../metrics';
 import type { InventoryResult } from './inventory';
-import type { Assumption, EvidenceRef, OptimizationRecommendation, OptimizationRun } from './types';
+import type { EvidenceRef, OptimizationRecommendation, OptimizationRun } from './types';
 
 export interface VarianceDecomposition {
   orderNumber: string;

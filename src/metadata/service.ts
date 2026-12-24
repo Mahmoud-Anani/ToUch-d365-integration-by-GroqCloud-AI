@@ -227,9 +227,11 @@ export class MetadataService {
 
   private async fetchCatalog(mode: DataSourceMode): Promise<MetadataCatalog> {
     const started = Date.now();
-    const direct = (this.client as { getCatalogData?: () => MetadataCatalogData | Promise<MetadataCatalogData> }).getCatalogData;
-    if (mode === 'staging' && typeof direct === 'function') {
-      const data = await direct.call(this.client);
+    if (mode === 'staging') {
+      if (typeof this.client.getCatalogData !== 'function') {
+        throw new MetadataError('The active staging provider does not expose a metadata catalog.');
+      }
+      const data = await this.client.getCatalogData();
       const catalog = new MetadataCatalog(data);
       this.options.logger?.info('Staging metadata catalog loaded', {
         entitySets: catalog.entityCount,

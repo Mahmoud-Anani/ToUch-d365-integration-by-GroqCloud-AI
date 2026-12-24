@@ -1,7 +1,6 @@
 import { str, type ManufacturingDataset } from './erp';
 import type { ManufacturingFacts } from './metrics';
 import type { InventoryResult } from './or/inventory';
-import type { ProcurementResult } from './or/procurement';
 import type { EvidenceRef } from './or/types';
 
 export type LeakageRuleId =

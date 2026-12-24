@@ -60,7 +60,6 @@ export function applyScenarioToDataset(
     Object.entries(data).map(([key, ds]) => [key, { ...ds, rows: ds.rows.map((r) => ({ ...r })) }]),
   ) as ManufacturingDataset;
   const demandFactor = 1 + params.demandChangePct / 100;
-  const leadFactor = 1 + params.leadTimeChangePct / 100;
   const scrapFactor = 1 + params.scrapChangePct / 100;
   const priceFactor = 1 + params.priceChangePct / 100;
 

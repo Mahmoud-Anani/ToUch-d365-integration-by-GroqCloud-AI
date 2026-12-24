@@ -7,10 +7,27 @@ import type { Logger } from '../logger';
 import { propertyKind, type EntityMetadata, type MetadataCatalogData } from '../metadata/types';
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const ARRAY_MARKER = '"value":[';
 const BATCH_SIZE = 2_000;
 const MAX_COLUMNS = 400;
 const MAX_FILTER_LENGTH = 4_000;
+const MAX_ROW_CHARS = 4_000_000;
+const HEADER_SCAN_LIMIT = 65_536;
+
+export type StagingStructure =
+  | 'odata:value'
+  | 'wrapped:data'
+  | 'direct-array'
+  | 'single-record'
+  | 'empty'
+  | 'unsupported';
+
+export interface StagingFileDiagnostic {
+  file: string;
+  status: 'ok' | 'empty' | 'malformed' | 'unreadable' | 'unsupported';
+  structure?: StagingStructure;
+  records?: number;
+  reason?: string;
+}
 
 export interface StagingEntityInfo {
   entitySet: string;
@@ -206,7 +223,6 @@ export function translateODataFilter(
       }
       expect(')');
       const ident = quoteIdent(column.sqlName ?? column.name);
-      const value = String(valueToken.value);
       if (fn === 'contains') {
         return `instr(CAST(${ident} AS TEXT), ?) > 0`;
       }
@@ -393,8 +409,14 @@ export class StagingStore {
   private readonly infos = new Map<string, StagingEntityInfo>();
   private readonly inflight = new Map<string, Promise<StagingEntityInfo>>();
   private readonly typeHints = new Map<string, EntityMetadata>();
+  private readonly fileDiagnostics: StagingFileDiagnostic[] = [];
   private hintsLoaded = false;
   private disposed = false;
+
+  /** Per-file discovery/parse diagnostics for the UI availability status. */
+  get diagnostics(): readonly StagingFileDiagnostic[] {
+    return this.fileDiagnostics;
+  }
 
   constructor(private readonly options: StagingStoreOptions) {
     mkdirSync(path.dirname(options.cacheFile), { recursive: true });
@@ -464,7 +486,15 @@ export class StagingStore {
     for (const entitySet of this.entitySets) {
       if (this.infos.has(entitySet)) continue;
       const files = this.filesByEntity.get(entitySet) ?? [];
-      const columns = files.length > 0 ? await this.readFirstRowKeys(files[0] as string) : [];
+      let columns: string[] = [];
+      for (const file of files) {
+        try {
+          columns = await this.readFirstRowKeys(file);
+          if (columns.length > 0) break;
+        } catch {
+          // Diagnostic was recorded by scanRows; try the next part file.
+        }
+      }
       this.infos.set(entitySet, {
         entitySet,
         files,
@@ -739,67 +769,41 @@ export class StagingStore {
 
   /** Reads just enough bytes to extract the first record's keys. */
   private async readFirstRowKeys(file: string, signal?: AbortSignal): Promise<string[]> {
-    return new Promise((resolve, reject) => {
-      const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 64 * 1024 });
-      let text = '';
-      let done = false;
-      const finish = (keys: string[] | Error) => {
-        if (done) return;
-        done = true;
-        stream.destroy();
-        if (keys instanceof Error) reject(keys);
-        else resolve(keys);
-      };
-      stream.on('data', (chunk: string | Buffer) => {
-        text += chunk.toString();
-        const start = text.indexOf(ARRAY_MARKER);
-        if (start === -1) return;
-        let depth = 0;
-        let inStr = false;
-        let esc = false;
-        for (let i = start + ARRAY_MARKER.length; i < text.length; i += 1) {
-          const char = text[i] as string;
-          if (inStr) {
-            if (esc) esc = false;
-            else if (char === '\\') esc = true;
-            else if (char === '"') inStr = false;
-            continue;
-          }
-          if (char === '"') { inStr = true; continue; }
-          if (char === '{') depth += 1;
-          else if (char === '}') {
-            depth -= 1;
-            if (depth === 0) {
-              try {
-                const row = JSON.parse(text.slice(text.indexOf('{', start), i + 1)) as Record<string, unknown>;
-                finish(Object.keys(row).filter((key) => IDENTIFIER.test(key) && !key.startsWith('@')));
-              } catch (error) {
-                finish(error instanceof Error ? error : new Error('Unable to read staging row.'));
-              }
-              return;
-            }
-          }
-        }
-      });
-      stream.on('end', () => finish([]));
-      stream.on('error', (error) => finish(error));
-      signal?.addEventListener('abort', () => finish(new Error('Staging ingestion aborted.')), { once: true });
-    });
+    let keys: string[] = [];
+    await this.scanRows(file, (row) => {
+      if (keys.length === 0) {
+        keys = Object.keys(row).filter((key) => IDENTIFIER.test(key) && !key.startsWith('@'));
+      }
+    }, signal, 1);
+    return keys;
   }
 
-  /** Incrementally parses `{"value":[{...},{...}]}` without loading the file. */
+  /** Incrementally parses supported staging JSON structures without loading the file. */
   private async streamRows(
     file: string,
     onRow: (row: Record<string, unknown>) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    await this.scanRows(file, onRow, signal);
+  }
+
+  private async scanRows(
+    file: string,
+    onRow: (row: Record<string, unknown>) => void,
+    signal?: AbortSignal,
+    maxRecords?: number,
+  ): Promise<{ structure: StagingStructure; records: number }> {
     return new Promise((resolve, reject) => {
-      const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 1024 * 1024 });
-      let prefix: string | null = '';
+      const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 512 * 1024 });
+      const diagnostic = this.fileDiagnostics.find((item) => item.file === path.basename(file));
+      let structure: StagingStructure = 'empty';
+      let started = false;
+      let header = '';
       let buffer = '';
       let depth = 0;
       let inStr = false;
       let esc = false;
+      let records = 0;
       let bytesSinceYield = 0;
       let done = false;
 
@@ -807,57 +811,129 @@ export class StagingStore {
         if (done) return;
         done = true;
         stream.destroy();
+        signal?.removeEventListener('abort', abort);
+        if (diagnostic) {
+          diagnostic.structure = structure;
+          diagnostic.records = records;
+          if (error) {
+            if (error.message !== 'Staging ingestion aborted.') {
+              diagnostic.status = 'malformed';
+              diagnostic.reason = error.message;
+            }
+          } else if (records === 0) {
+            diagnostic.status = structure === 'unsupported' ? 'unsupported' : 'empty';
+            diagnostic.reason = structure === 'unsupported'
+              ? 'Unrecognised staging JSON structure.'
+              : 'Staging file contains no records.';
+          } else {
+            diagnostic.status = 'ok';
+            diagnostic.reason = undefined;
+          }
+        }
         if (error) reject(error);
-        else resolve();
+        else resolve({ structure, records });
       };
       const abort = () => finish(new Error('Staging ingestion aborted.'));
       signal?.addEventListener('abort', abort, { once: true });
 
+      const handleObject = (text: string): void => {
+        let row: unknown;
+        try { row = JSON.parse(text); }
+        catch (error) {
+          throw new ValidationError(
+            `Malformed JSON in staging file ${path.basename(file)}: ${error instanceof Error ? error.message : 'parse error'}`,
+          );
+        }
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+          throw new ValidationError(`Expected a JSON object record in staging file ${path.basename(file)}.`);
+        }
+        records += 1;
+        onRow(row as Record<string, unknown>);
+        if (maxRecords !== undefined && records >= maxRecords) finish();
+      };
+
+      const processChar = (char: string): void => {
+        if (!started || done) return;
+        if (depth === 0 && !inStr) {
+          if (char === '{') {
+            buffer = '{';
+            depth = 1;
+            inStr = false;
+            esc = false;
+          }
+          return;
+        }
+        buffer += char;
+        if (buffer.length > MAX_ROW_CHARS) {
+          finish(new ValidationError(`Staging record in ${path.basename(file)} exceeds the maximum size.`));
+          return;
+        }
+        if (inStr) {
+          if (esc) esc = false;
+          else if (char === '\\') esc = true;
+          else if (char === '"') inStr = false;
+          return;
+        }
+        if (char === '"') { inStr = true; return; }
+        if (char === '{') { depth += 1; return; }
+        if (char === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            try { handleObject(buffer); }
+            catch (error) { finish(error instanceof Error ? error : new Error('Invalid staging JSON row.')); return; }
+            buffer = '';
+            if (structure === 'single-record') started = false;
+          }
+        }
+      };
+
       stream.on('data', (input: string | Buffer) => {
-        if (signal?.aborted) return;
+        if (signal?.aborted || done) return;
         const chunk = input.toString();
         bytesSinceYield += chunk.length;
-        let start = 0;
-        if (prefix !== null) {
-          const combined = prefix + chunk;
-          const idx = combined.indexOf(ARRAY_MARKER);
-          if (idx === -1) {
-            prefix = combined.slice(-ARRAY_MARKER.length);
+        if (!started) {
+          header = header.length === 0 ? chunk.replace(/^\uFEFF/, '') : header + chunk;
+          const trimmed = header.trimStart();
+          if (trimmed.length === 0) {
+            if (header.length >= HEADER_SCAN_LIMIT) { structure = 'empty'; finish(); }
             return;
           }
-          prefix = null;
-          start = Math.max(0, idx - (combined.length - chunk.length) + ARRAY_MARKER.length);
-        }
-        for (let i = start; i < chunk.length; i += 1) {
-          const char = chunk[i] as string;
-          if (depth === 0 && !inStr) {
-            if (char === '{') { buffer = '{'; depth = 1; }
-            continue;
-          }
-          if (inStr) {
-            buffer += char;
-            if (esc) esc = false;
-            else if (char === '\\') esc = true;
-            else if (char === '"') inStr = false;
-            continue;
-          }
-          if (char === '"') { inStr = true; buffer += char; continue; }
-          if (char === '{') { depth += 1; buffer += char; continue; }
-          if (char === '}') {
-            depth -= 1;
-            buffer += char;
-            if (depth === 0) {
-              try {
-                onRow(JSON.parse(buffer) as Record<string, unknown>);
-              } catch (error) {
-                finish(error instanceof Error ? error : new Error('Invalid staging JSON row.'));
-                return;
-              }
-              buffer = '';
+          const offset = header.length - trimmed.length;
+          if (trimmed.startsWith('[')) {
+            structure = 'direct-array';
+            started = true;
+            const rest = header.slice(offset + 1);
+            header = '';
+            for (const char of rest) processChar(char);
+          } else if (trimmed.startsWith('{')) {
+            const scan = trimmed.slice(0, HEADER_SCAN_LIMIT);
+            const valueMatch = /"value"\s*:\s*\[/.exec(scan);
+            const dataMatch = valueMatch ? null : /"data"\s*:\s*\[/.exec(scan);
+            if (valueMatch || dataMatch) {
+              const match = valueMatch ?? dataMatch;
+              structure = valueMatch ? 'odata:value' : 'wrapped:data';
+              const startIndex = offset + (match as RegExpExecArray).index + (match as RegExpExecArray)[0].length;
+              started = true;
+              const rest = header.slice(startIndex);
+              header = '';
+              for (const char of rest) processChar(char);
+            } else if (header.length >= HEADER_SCAN_LIMIT) {
+              structure = 'single-record';
+              started = true;
+              buffer = '{';
+              depth = 1;
+              const rest = header.slice(offset + 1);
+              header = '';
+              for (const char of rest) processChar(char);
             }
-            continue;
+          } else {
+            structure = 'unsupported';
+            finish();
+            return;
           }
-          if (depth > 0) buffer += char;
+          if (done) return;
+        } else {
+          for (const char of chunk) processChar(char);
         }
         if (bytesSinceYield >= 4 * 1024 * 1024) {
           bytesSinceYield = 0;
@@ -867,30 +943,52 @@ export class StagingStore {
           });
         }
       });
-      stream.on('end', () => {
-        signal?.removeEventListener('abort', abort);
-        finish();
-      });
-      stream.on('error', (error) => {
-        signal?.removeEventListener('abort', abort);
-        finish(error);
-      });
+      stream.on('end', () => finish());
+      stream.on('error', (error) => finish(error));
     });
   }
 
   private discover(): void {
     if (!existsSync(this.options.dir)) return;
-    for (const filename of readdirSync(this.options.dir)) {
-      if (!filename.endsWith('.json')) continue;
+    let entries: string[];
+    try { entries = readdirSync(this.options.dir).sort(); }
+    catch (error) {
+      this.fileDiagnostics.push({
+        file: path.basename(this.options.dir),
+        status: 'unreadable',
+        reason: error instanceof Error ? error.message : 'Staging directory cannot be read.',
+      });
+      return;
+    }
+    for (const filename of entries) {
+      if (!filename.toLowerCase().endsWith('.json')) continue;
       const fullPath = path.join(this.options.dir, filename);
-      if (!statSync(fullPath).isFile()) continue;
+      try {
+        if (!statSync(fullPath).isFile()) continue;
+      } catch (error) {
+        this.fileDiagnostics.push({
+          file: filename,
+          status: 'unreadable',
+          reason: error instanceof Error ? error.message : 'Staging file cannot be read.',
+        });
+        continue;
+      }
       const entitySet = entitySetFromFilename(filename);
-      if (!IDENTIFIER.test(entitySet)) continue;
+      if (!IDENTIFIER.test(entitySet)) {
+        this.fileDiagnostics.push({
+          file: filename,
+          status: 'unsupported',
+          reason: 'Filename cannot be mapped to a valid entity set name.',
+        });
+        continue;
+      }
       const list = this.filesByEntity.get(entitySet) ?? [];
       list.push(fullPath);
       this.filesByEntity.set(entitySet, list);
+      this.fileDiagnostics.push({ file: filename, status: 'ok' });
     }
     for (const [entitySet, files] of this.filesByEntity) {
+      files.sort();
       this.signatures.set(entitySet, signatureOf(files));
     }
     const rows = this.db.prepare(

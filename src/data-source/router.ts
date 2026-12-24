@@ -1,14 +1,17 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { DataSourceMode } from '../config';
+import type { MetadataCatalogData } from '../metadata/types';
 import type {
   D365Response,
-  ErpReadClient,
+  ErpDataProvider,
   PageScan,
   PageScanOptions,
+  ProviderConnectionTest,
 } from '../d365/client';
 import { ValidationError } from '../errors';
 import type { Logger } from '../logger';
-import type { StagingClient } from './staging-client';
+import type { StagingFileDiagnostic } from './staging-store';
+import type { StagingJsonProvider } from './staging-client';
 
 export interface DataSourceContext {
   mode: DataSourceMode;
@@ -60,15 +63,15 @@ export interface DataSourceRouterOptions {
  * switch affects dashboard, chat, analytics, leakage and intelligence together
  * without mutating any service or sending writes to either source.
  */
-export class DataSourceRouter implements ErpReadClient {
+export class DataSourceRouter implements ErpDataProvider {
   private defaultMode: DataSourceMode;
   private readonly userModes = new Map<string, DataSourceMode>();
   private readonly listeners = new Set<(mode: DataSourceMode) => void>();
   private readonly d365Configured: boolean;
 
   constructor(
-    private readonly live: ErpReadClient,
-    private readonly staging: StagingClient | undefined,
+    private readonly live: ErpDataProvider,
+    private readonly staging: StagingJsonProvider | undefined,
     options: DataSourceRouterOptions,
   ) {
     this.defaultMode = options.defaultMode;
@@ -148,7 +151,9 @@ export class DataSourceRouter implements ErpReadClient {
         configured: this.d365Configured,
         status: this.d365Configured ? 'ready' : 'unavailable',
       },
-      staging: stagingInfo ?? {
+      staging: stagingInfo
+        ? { ...stagingInfo, ...(stagingInfo.reason ? { reason: stagingInfo.reason } : {}) }
+        : {
         available: false,
         entityCount: 0,
         indexedEntityCount: 0,
@@ -159,7 +164,7 @@ export class DataSourceRouter implements ErpReadClient {
     };
   }
 
-  private get active(): ErpReadClient {
+  private get active(): ErpDataProvider {
     const mode = this.mode;
     if (mode === 'staging') {
       if (!this.staging) {
@@ -204,6 +209,28 @@ export class DataSourceRouter implements ErpReadClient {
 
   async getMetadataXml(maxBytes: number, timeoutMs?: number): Promise<string> {
     return this.active.getMetadataXml(maxBytes, timeoutMs);
+  }
+
+  /** Routes direct catalog reads to the active provider; never falls back. */
+  async getCatalogData(): Promise<MetadataCatalogData> {
+    const provider = this.active;
+    if (!provider.getCatalogData) {
+      throw new ValidationError('The active data source does not provide a direct metadata catalog.');
+    }
+    return provider.getCatalogData();
+  }
+
+  async testConnection(): Promise<ProviderConnectionTest> {
+    const provider = this.active;
+    if (!provider.testConnection) {
+      return {
+        ok: true,
+        mode: this.mode,
+        message: 'Provider is configured; no dedicated connection probe is available.',
+        latencyMs: 0,
+      };
+    }
+    return provider.testConnection();
   }
 
   async getEntity<T = Record<string, unknown>>(

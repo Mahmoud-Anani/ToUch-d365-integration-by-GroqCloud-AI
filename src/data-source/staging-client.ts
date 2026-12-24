@@ -1,15 +1,16 @@
 import type {
   D365Response,
-  ErpReadClient,
+  ErpDataProvider,
   ODataRequestDiagnostic,
   PageScan,
   PageScanOptions,
+  ProviderConnectionTest,
 } from '../d365/client';
 import { findStagingAlias } from './aliases';
 import { ValidationError } from '../errors';
 import type { Logger } from '../logger';
 import type { MetadataCatalogData } from '../metadata/types';
-import type { StagingStore } from './staging-store';
+import type { StagingFileDiagnostic, StagingStore } from './staging-store';
 
 const ENTITY_SET_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,199}$/;
 
@@ -28,7 +29,7 @@ function toParams(params: Record<string, string> | URLSearchParams): Record<stri
  * Returns the same response shapes as the live D365 client so all downstream
  * services run unmodified.
  */
-export class StagingClient implements ErpReadClient {
+export class StagingJsonProvider implements ErpDataProvider {
   private readonly baseUrl: string;
   private readonly dataRootValue = 'staging://data';
 
@@ -52,6 +53,19 @@ export class StagingClient implements ErpReadClient {
     return this.store.getCatalogData(this.baseUrl);
   }
 
+  async testConnection(): Promise<ProviderConnectionTest> {
+    const started = Date.now();
+    const status = this.status();
+    return {
+      ok: status.available,
+      mode: 'staging',
+      message: status.available
+        ? `Local staging snapshot available (${status.entityCount} entity files, ${status.indexedEntityCount} indexed).`
+        : (status.reason ?? 'No readable staging entity files were found.'),
+      latencyMs: Date.now() - started,
+    };
+  }
+
   get entitySets(): string[] {
     return this.store.entitySets;
   }
@@ -66,6 +80,8 @@ export class StagingClient implements ErpReadClient {
     indexedEntityCount: number;
     totalRows: number;
     lastIndexedAt?: string;
+    reason?: string;
+    diagnostics: readonly StagingFileDiagnostic[];
   } {
     const indexed = this.store.entitySets
       .map((entitySet) => this.store.getInfo(entitySet))
@@ -75,12 +91,21 @@ export class StagingClient implements ErpReadClient {
       .filter((value): value is string => Boolean(value))
       .sort()
       .pop();
+    const diagnostics = this.store.diagnostics;
+    const problemFiles = diagnostics.filter((item) => item.status !== 'ok' && item.status !== 'empty');
+    const statusReason = !this.available
+      ? 'No readable staging entity files were found.'
+      : problemFiles.length > 0
+        ? `${problemFiles.length} staging file(s) could not be read: ${problemFiles.slice(0, 3).map((item) => `${item.file} (${item.reason ?? item.status})`).join('; ')}`
+        : undefined;
     return {
       available: this.available,
       entityCount: this.store.entitySets.length,
       indexedEntityCount: indexed.length,
       totalRows: indexed.reduce((sum, info) => sum + info.rowCount, 0),
       ...(last ? { lastIndexedAt: last } : {}),
+      ...(statusReason ? { reason: statusReason } : {}),
+      diagnostics,
     };
   }
 
@@ -192,3 +217,6 @@ export class StagingClient implements ErpReadClient {
     return url;
   }
 }
+
+/** Backwards-compatible name for the local staging JSON provider implementation. */
+export { StagingJsonProvider as StagingClient };

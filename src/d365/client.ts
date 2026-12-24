@@ -1,5 +1,7 @@
+import type { DataSourceMode } from '../config';
 import { AppError, D365Error, isAbortError } from '../errors';
 import type { Logger } from '../logger';
+import type { MetadataCatalogData } from '../metadata/types';
 import type { FetchLike, TokenSource } from './auth';
 
 export interface D365ClientOptions {
@@ -32,18 +34,29 @@ export interface ODataRequestDiagnostic {
   page: number;
 }
 
+export interface ProviderConnectionTest {
+  ok: boolean;
+  mode: DataSourceMode;
+  message: string;
+  latencyMs: number;
+}
+
 /**
- * Read-only ERP client contract shared by the live D365 OData client and the
- * local staging snapshot client. Every analytical, dashboard, chat and
- * intelligence read path depends on this interface so data-source switching
- * happens in exactly one place.
+ * Single read-only ERP provider contract implemented by D365ODataProvider and
+ * StagingJsonProvider. Every analytical, dashboard, chat and intelligence read
+ * path depends on this interface so data-source switching happens in exactly
+ * one place, with no silent fallback between providers.
  */
-export interface ErpReadClient {
+export interface ErpDataProvider {
   readonly dataRoot: string;
   readonly origin: string;
   validateEntitySet(entitySet: string): string;
   getServiceDocument(): Promise<string[]>;
   getMetadataXml(maxBytes: number, timeoutMs?: number): Promise<string>;
+  /** Direct catalog access for providers whose metadata is not CSDL XML. */
+  getCatalogData?(): MetadataCatalogData | Promise<MetadataCatalogData>;
+  /** Active-provider connectivity probe for the UI "Test connection" action. */
+  testConnection?(): Promise<ProviderConnectionTest>;
   getEntity<T = Record<string, unknown>>(
     entitySet: string,
     params: Record<string, string> | URLSearchParams,
@@ -61,6 +74,9 @@ export interface ErpReadClient {
   count(entitySet: string, filter?: string, signal?: AbortSignal): Promise<number | undefined>;
   validateUrl(rawUrl: string): URL;
 }
+
+/** Compatibility alias retained for existing callers and tests. */
+export type ErpReadClient = ErpDataProvider;
 
 export interface PageScan {
   rows: Record<string, unknown>[];
@@ -167,7 +183,7 @@ function extractODataError(payload: unknown): { code?: string; message?: string;
   };
 }
 
-export class D365Client implements ErpReadClient {
+export class D365ODataProvider implements ErpDataProvider {
   private readonly options: Required<Omit<D365ClientOptions, 'logger' | 'fetchImpl'>> & {
     fetchImpl: FetchLike;
     logger?: Logger;
@@ -249,6 +265,27 @@ export class D365Client implements ErpReadClient {
       timeoutMs,
     });
     return text;
+  }
+
+  /** Probes the real OData service document; never falls back to local data. */
+  async testConnection(): Promise<ProviderConnectionTest> {
+    const started = Date.now();
+    try {
+      const entities = await this.getServiceDocument();
+      return {
+        ok: true,
+        mode: 'live',
+        message: `Connected to Dynamics 365 (${entities.length} entity sets advertised).`,
+        latencyMs: Date.now() - started,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        mode: 'live',
+        message: error instanceof Error ? error.message : 'Dynamics 365 is unreachable.',
+        latencyMs: Date.now() - started,
+      };
+    }
   }
 
   async getEntity<T = Record<string, unknown>>(
@@ -561,3 +598,6 @@ export class D365Client implements ErpReadClient {
     return { text, status: response.status };
   }
 }
+
+/** Backwards-compatible name for the live D365 OData provider implementation. */
+export { D365ODataProvider as D365Client };
