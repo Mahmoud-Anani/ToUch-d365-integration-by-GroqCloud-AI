@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto';
 import QRCode from 'qrcode';
 import { toPublicError, isAbortError, ValidationError, NotFoundError } from './errors';
 import type { AppServices } from './runtime';
+import { runWithDataSource } from './data-source/router';
+import type { DataSourceMode } from './config';
 import { authMiddleware, requireSession } from './http/auth';
 import { createAuthRouter } from './http/auth-routes';
 import { RateLimiter, chatRateLimitMiddleware, rateLimitMiddleware } from './http/rate-limit';
@@ -43,6 +45,12 @@ function parsePositiveInt(raw: unknown, fallback: number, max: number): number {
 
 function safeDownloadName(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'records';
+}
+
+function parseDataSourceMode(raw: unknown): DataSourceMode | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (raw === 'live' || raw === 'staging') return raw;
+  throw new ValidationError('Invalid data source mode. Use "live" or "staging".');
 }
 
 function requireUserId(req: Request): string {
@@ -126,8 +134,24 @@ export function createApp(services: AppServices): Express {
     const metadata = services.metadata.status();
     // Generic, browser-safe AI status: no provider names, model IDs or endpoints.
     const aiStatus = await services.aiStatus();
+    let dataSource: ReturnType<typeof services.dataSource.status>;
+    try {
+      dataSource = services.dataSource.status();
+    } catch {
+      dataSource = {
+        mode: services.dataSource.default,
+        defaultMode: services.dataSource.default,
+        readOnly: true,
+        live: { configured: services.d365Configured, status: services.d365Configured ? 'ready' : 'unavailable' },
+        staging: { available: false, entityCount: 0, indexedEntityCount: 0, totalRows: 0 },
+        switchable: false,
+      };
+    }
     const ready =
-      metadata.loaded && services.aiConfigured && aiStatus.available && services.d365Configured;
+      metadata.loaded &&
+      services.aiConfigured &&
+      aiStatus.available &&
+      (services.d365Configured || dataSource.staging.available);
     res.json({
       application: 'Touch El-Zanouki Business Intelligence',
       status: ready ? 'ok' : 'degraded',
@@ -142,6 +166,11 @@ export function createApp(services: AppServices): Express {
       d365: {
         configured: services.d365Configured,
         authMode: services.d365AuthMode,
+      },
+      dataSource: {
+        mode: dataSource.mode,
+        defaultMode: dataSource.defaultMode,
+        stagingAvailable: dataSource.staging.available,
       },
       metadata: {
         ...metadata,
@@ -197,6 +226,53 @@ export function createApp(services: AppServices): Express {
   }));
 
   app.use('/api', requireSession);
+
+  // Every authenticated API request executes inside an isolated data-source
+  // context so live and staging reads never mix, even under concurrency.
+  app.use('/api', (req, res, next) => {
+    try {
+      // The selector must remain reachable even when the configured default
+      // source is unavailable, so a user can choose an available source.
+      if (req.path === '/data-source') return next();
+      const requested = parseDataSourceMode(req.header('x-data-source')) ?? parseDataSourceMode(req.query.dataSource);
+      const userId = req.auth?.userId;
+      const mode = services.dataSource.resolveMode(requested, userId);
+      runWithDataSource({ mode, userId }, () => next());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/data-source', (req, res) => {
+    const userId = requireUserId(req);
+    res.json(services.dataSource.status(userId));
+  });
+
+  app.post('/api/data-source', (req, res) => {
+    const mode = parseDataSourceMode((req.body as { mode?: unknown } | undefined)?.mode);
+    if (!mode) throw new ValidationError('Field "mode" is required ("live" or "staging").');
+    const userId = requireUserId(req);
+    const status = services.dataSource.status(userId, mode);
+    services.dataSource.setUserMode(userId, mode);
+    logger.audit({
+      action: 'data_source.switch',
+      outcome: 'success',
+      userRef: userId,
+      metadata: { mode },
+    });
+    res.json(status);
+  });
+
+  app.delete('/api/data-source', (req, res) => {
+    const userId = requireUserId(req);
+    services.dataSource.resetUserMode(userId);
+    logger.audit({
+      action: 'data_source.reset',
+      outcome: 'success',
+      userRef: userId,
+    });
+    res.json(services.dataSource.status(userId));
+  });
 
   // Separate from /api/health: model identifiers stay behind the auth boundary.
   app.get(

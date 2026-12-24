@@ -151,6 +151,13 @@
       view_chat_title: 'Conversations',
       view_chat_subtitle: 'Ask questions about your D365 business data',
       dashboard_title: 'Live Dynamics 365 data, one clear view',
+      data_source_label: 'Data source',
+      data_source_live: 'Live system',
+      data_source_staging: 'Staging snapshot',
+      data_source_switch_aria: 'Use staging snapshot',
+      data_source_switching: 'Switching data source…',
+      data_source_unavailable: 'Staging snapshot unavailable',
+      data_source_switched: 'Data source changed.',
       dashboard_body:
         'Live Dynamics 365 analysis and read-only records from the integration map, presented in one bilingual workspace.',
       dashboard_updated: 'Updated {when}',
@@ -308,6 +315,13 @@
       modal_close: 'Close',
     },
     ar: {
+      data_source_label: 'مصدر البيانات',
+      data_source_live: 'النظام المباشر',
+      data_source_staging: 'نسخة التجهيز',
+      data_source_switch_aria: 'استخدام نسخة التجهيز',
+      data_source_switching: 'جارٍ تغيير مصدر البيانات…',
+      data_source_unavailable: 'نسخة التجهيز غير متاحة',
+      data_source_switched: 'تم تغيير مصدر البيانات.',
       skip: 'انتقل إلى حقل الرسالة',
       scan_code: 'مسح رمز',
       connect_phone: 'توصيل الهاتف',
@@ -654,6 +668,7 @@
       error: null,
       refreshedAt: null,
     },
+    dataSource: { mode: 'live', stagingAvailable: false, switching: false },
     leakageFilters: {
       dateFrom: '',
       dateTo: '',
@@ -798,6 +813,8 @@
     dashboardScroll: $('dashboard-scroll'),
     dashboardUpdated: $('dashboard-updated'),
     refreshDashboard: $('refresh-dashboard'),
+    dataSourceToggle: $('data-source-toggle'),
+    dataSourceStatus: $('data-source-status'),
     dashboardScan: $('dashboard-scan'),
     dashboardConnectPhone: $('dashboard-connect-phone'),
     dashboardGoChat: $('dashboard-go-chat'),
@@ -3843,7 +3860,55 @@
   }
 
   function apiHeaders(extra) {
-    return Object.assign({ Accept: 'application/json' }, extra || {});
+    return Object.assign({ Accept: 'application/json', 'X-Data-Source': state.dataSource.mode }, extra || {});
+  }
+
+  function renderDataSource() {
+    if (!dom.dataSourceToggle) return;
+    dom.dataSourceToggle.checked = state.dataSource.mode === 'staging';
+    dom.dataSourceToggle.disabled = state.dataSource.switching || !state.dataSource.stagingAvailable;
+    if (dom.dataSourceStatus) {
+      dom.dataSourceStatus.textContent = state.dataSource.switching
+        ? t('data_source_switching')
+        : (!state.dataSource.stagingAvailable ? t('data_source_unavailable') : '');
+    }
+    dom.dataSourceToggle.setAttribute('aria-checked', String(dom.dataSourceToggle.checked));
+  }
+
+  async function loadDataSource() {
+    try {
+      const status = await api('/api/data-source');
+      state.dataSource.mode = status.mode;
+      state.dataSource.stagingAvailable = Boolean(status.staging && status.staging.available);
+      localStorage.setItem('d365.dataSource', state.dataSource.mode);
+    } catch (error) {
+      state.dataSource.stagingAvailable = false;
+      toast(error && error.message ? error.message : t('request_failed'), true);
+    }
+    renderDataSource();
+  }
+
+  async function changeDataSource(mode) {
+    if (state.dataSource.switching || mode === state.dataSource.mode) return;
+    const previous = state.dataSource.mode;
+    state.dataSource.switching = true;
+    renderDataSource();
+    try {
+      const status = await api('/api/data-source', { method: 'POST', body: { mode } });
+      state.dataSource.mode = status.mode;
+      state.dataSource.stagingAvailable = Boolean(status.staging && status.staging.available);
+      localStorage.setItem('d365.dataSource', state.dataSource.mode);
+      state.dashboard = { overview: null, analysis: null, modules: null, financialLeakage: null, financialLeakageError: null, loading: false, loaded: false, error: null, refreshedAt: null };
+      await loadDashboard({ force: true });
+      toast(t('data_source_switched'));
+    } catch (error) {
+      state.dataSource.mode = previous;
+      localStorage.setItem('d365.dataSource', previous);
+      toast(error && error.message ? error.message : t('request_failed'), true);
+    } finally {
+      state.dataSource.switching = false;
+      renderDataSource();
+    }
   }
 
   async function redirectFromStaticPreview() {
@@ -5283,6 +5348,7 @@
     dom.refreshDashboard.addEventListener('click', () => {
       void loadDashboard({ force: true });
     });
+    if (dom.dataSourceToggle) dom.dataSourceToggle.addEventListener('change', () => { void changeDataSource(dom.dataSourceToggle.checked ? 'staging' : 'live'); });
 
     if (dom.leakageFilters) {
       dom.leakageFilters.addEventListener('submit', (event) => {
@@ -5566,6 +5632,7 @@
 
     await loadModels();
     await loadHealth();
+    await loadDataSource();
     await loadDashboard();
     void preloadDashboardModuleRecords();
     if (window.location.pathname === '/spreadsheet') {

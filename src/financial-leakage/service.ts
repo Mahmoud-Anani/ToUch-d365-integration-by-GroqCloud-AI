@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AppConfig } from '../config';
-import type { D365Client } from '../d365/client';
+import type { ErpReadClient } from '../d365/client';
 import { ValidationError } from '../errors';
 import type { Logger } from '../logger';
 import type { MetadataService } from '../metadata/service';
@@ -38,7 +38,7 @@ import type {
 } from './types';
 
 export interface FinancialLeakageServiceOptions {
-  client: D365Client;
+  client: ErpReadClient;
   metadata: MetadataService;
   queryBuilder: QueryBuilder;
   config: AppConfig;

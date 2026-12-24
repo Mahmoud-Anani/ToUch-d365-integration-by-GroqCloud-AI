@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { generateSessionSecret } from './auth/session';
@@ -125,6 +126,16 @@ export interface AuthConfig {
   loginMaxAttempts: number;
 }
 
+export type DataSourceMode = 'live' | 'staging';
+
+export interface DataSourceConfig {
+  /** Initial operating mode; the dashboard switch can change it per user at runtime. */
+  mode: DataSourceMode;
+  stagingDir: string;
+  /** Local SQLite index file for staging entity JSON exports. */
+  stagingCacheFile: string;
+}
+
 export interface AppConfig {
   env: string;
   port: number;
@@ -140,6 +151,7 @@ export interface AppConfig {
     chatMax: number;
   };
   d365: D365Config;
+  dataSource: DataSourceConfig;
   ai: AIConfig;
   conversations: ConversationConfig;
   images: {
@@ -538,6 +550,18 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
   const providers: AIProviderConfig[] = [ollamaProvider];
 
   const cacheDir = path.resolve(str(env, 'METADATA_CACHE_DIR', 'data'));
+  const dataSourceModeRaw = str(env, 'DATA_SOURCE', 'live').toLowerCase();
+  if (dataSourceModeRaw !== 'live' && dataSourceModeRaw !== 'staging') {
+    throw new Error('DATA_SOURCE must be "live" or "staging".');
+  }
+  const dataSourceMode: DataSourceMode = dataSourceModeRaw;
+  const stagingDir = path.resolve(str(env, 'STAGING_DATA_DIR', 'staging'));
+  const stagingCacheFile = path.resolve(
+    str(env, 'STAGING_CACHE_FILE', path.join(cacheDir, 'staging-index.sqlite')),
+  );
+  if (dataSourceMode === 'staging' && !existsSync(stagingDir)) {
+    warnings.push(`DATA_SOURCE=staging but STAGING_DATA_DIR "${stagingDir}" does not exist.`);
+  }
   const conversationStore = str(env, 'CONVERSATION_STORE', 'file').toLowerCase();
   if (conversationStore !== 'file' && conversationStore !== 'memory') {
     warnings.push(`Unknown CONVERSATION_STORE "${conversationStore}"; falling back to "file".`);
@@ -601,6 +625,11 @@ export function createConfig(env: EnvLike = process.env): AppConfig {
       windowMs: clamp(int(env, 'RATE_LIMIT_WINDOW_MS', 60_000), 1_000, 3_600_000),
       max: clamp(int(env, 'RATE_LIMIT_MAX', 90), 1, 100_000),
       chatMax: clamp(int(env, 'RATE_LIMIT_CHAT_MAX', 20), 1, 10_000),
+    },
+    dataSource: {
+      mode: dataSourceMode,
+      stagingDir,
+      stagingCacheFile,
     },
     d365: {
       baseUrl,

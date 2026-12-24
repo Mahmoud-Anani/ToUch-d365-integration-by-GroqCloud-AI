@@ -32,6 +32,36 @@ export interface ODataRequestDiagnostic {
   page: number;
 }
 
+/**
+ * Read-only ERP client contract shared by the live D365 OData client and the
+ * local staging snapshot client. Every analytical, dashboard, chat and
+ * intelligence read path depends on this interface so data-source switching
+ * happens in exactly one place.
+ */
+export interface ErpReadClient {
+  readonly dataRoot: string;
+  readonly origin: string;
+  validateEntitySet(entitySet: string): string;
+  getServiceDocument(): Promise<string[]>;
+  getMetadataXml(maxBytes: number, timeoutMs?: number): Promise<string>;
+  getEntity<T = Record<string, unknown>>(
+    entitySet: string,
+    params: Record<string, string> | URLSearchParams,
+    options?: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number },
+  ): Promise<D365Response<T>>;
+  getAbsolute<T = Record<string, unknown>>(
+    rawUrl: string,
+    options?: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number },
+  ): Promise<D365Response<T>>;
+  fetchAllPages(
+    entitySet: string,
+    params: Record<string, string>,
+    options: PageScanOptions,
+  ): Promise<PageScan>;
+  count(entitySet: string, filter?: string, signal?: AbortSignal): Promise<number | undefined>;
+  validateUrl(rawUrl: string): URL;
+}
+
 export interface PageScan {
   rows: Record<string, unknown>[];
   complete: boolean;
@@ -137,7 +167,7 @@ function extractODataError(payload: unknown): { code?: string; message?: string;
   };
 }
 
-export class D365Client {
+export class D365Client implements ErpReadClient {
   private readonly options: Required<Omit<D365ClientOptions, 'logger' | 'fetchImpl'>> & {
     fetchImpl: FetchLike;
     logger?: Logger;

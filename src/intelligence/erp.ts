@@ -1,9 +1,10 @@
 import type { AppConfig } from '../config';
-import type { D365Client, PageScan } from '../d365/client';
+import type { ErpReadClient, PageScan } from '../d365/client';
 import { ValidationError } from '../errors';
 import type { Logger } from '../logger';
 import type { MetadataService } from '../metadata/service';
 import type { QueryBuilder } from '../query/builder';
+import { activeDataSourceMode } from '../data-source/router';
 
 export interface Dataset<T = Record<string, unknown>> {
   entitySet: string;
@@ -31,7 +32,7 @@ interface CacheEntry {
 }
 
 export interface ErpServiceOptions {
-  client: D365Client;
+  client: ErpReadClient;
   metadata: MetadataService;
   queryBuilder: QueryBuilder;
   config: AppConfig;
@@ -99,7 +100,7 @@ export class ErpDatasetService {
       throw new ValidationError('Invalid D365 entity set name.');
     }
     const maxRows = Math.max(1, Math.min(options.maxRows ?? this.options.config.d365.analyticsMaxRows, 100_000));
-    const key = `${entitySet}|${fields.join(',')}|${options.filter ?? ''}|${maxRows}`;
+    const key = `${activeDataSourceMode() ?? 'live'}|${entitySet}|${fields.join(',')}|${options.filter ?? ''}|${maxRows}`;
     const cached = this.cache.get(key);
     if (!options.force && cached && cached.expiresAt > Date.now()) {
       return { ...cached.dataset, rows: [...cached.dataset.rows] };

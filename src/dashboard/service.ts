@@ -1,5 +1,6 @@
 import type { AnalyticsEngine, AnalyticsResult, GroupResult } from '../analytics/analytics';
-import type { D365Client } from '../d365/client';
+import { activeDataSourceMode } from '../data-source/router';
+import type { ErpReadClient } from '../d365/client';
 import type { Logger } from '../logger';
 import type { MetadataService } from '../metadata/service';
 import { propertyKind, type PropertyKind } from '../metadata/types';
@@ -485,7 +486,7 @@ function buildGroupFilter(field: string, key: string): string {
 export interface DashboardServiceOptions {
   analytics: AnalyticsEngine;
   queryBuilder: QueryBuilder;
-  client: D365Client;
+  client: ErpReadClient;
   metadata: MetadataService;
   logger: Logger;
   /** Maximum rows scanned per searched record query (safety bound, like analytics). */
@@ -496,7 +497,7 @@ export interface DashboardServiceOptions {
 
 export class DashboardService {
   private readonly options: DashboardServiceOptions;
-  private overviewCache?: { value: DashboardOverview; expiresAt: number };
+  private readonly overviewCache = new Map<string, { value: DashboardOverview; expiresAt: number }>();
 
   constructor(options: DashboardServiceOptions) {
     this.options = options;
@@ -506,10 +507,17 @@ export class DashboardService {
     return [...DASHBOARD_MODULES];
   }
 
+  /** Drops cached overview data when the active data source changes. */
+  invalidate(): void {
+    this.overviewCache.clear();
+  }
+
   async overview(options: { force?: boolean } = {}): Promise<DashboardOverview> {
     const now = Date.now();
-    if (!options.force && this.overviewCache && this.overviewCache.expiresAt > now) {
-      return this.overviewCache.value;
+    const cacheKey = activeDataSourceMode() ?? 'live';
+    const cached = this.overviewCache.get(cacheKey);
+    if (!options.force && cached && cached.expiresAt > now) {
+      return cached.value;
     }
 
     const modules = await Promise.all(
@@ -548,7 +556,7 @@ export class DashboardService {
       availableModules: modules.filter((module) => module.status === 'ok').length,
       totalModules: modules.length,
     };
-    this.overviewCache = { value, expiresAt: now + OVERVIEW_CACHE_MS };
+    this.overviewCache.set(cacheKey, { value, expiresAt: now + OVERVIEW_CACHE_MS });
     return value;
   }
 

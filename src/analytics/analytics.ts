@@ -1,6 +1,6 @@
 import { ValidationError } from '../errors';
 import type { AppConfig } from '../config';
-import type { D365Client } from '../d365/client';
+import type { ErpReadClient } from '../d365/client';
 import type { EntityProperty } from '../metadata/types';
 import { isNumericProperty, propertyKind } from '../metadata/types';
 import type { MetadataService } from '../metadata/service';
@@ -125,7 +125,7 @@ export class AnalyticsEngine {
   private readonly pageSize: number;
 
   constructor(
-    private readonly client: D365Client,
+    private readonly client: ErpReadClient,
     private readonly metadata: MetadataService,
     private readonly queryBuilder: QueryBuilder,
     config: AppConfig,

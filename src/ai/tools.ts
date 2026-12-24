@@ -1,7 +1,7 @@
 import { AppError, ValidationError } from '../errors';
 import type { AppConfig } from '../config';
 import type { Logger } from '../logger';
-import type { D365Client } from '../d365/client';
+import type { ErpReadClient } from '../d365/client';
 import type { MetadataService } from '../metadata/service';
 import type { EntityMetadata, EntityProperty } from '../metadata/types';
 import { isNumericProperty, propertyKind } from '../metadata/types';
@@ -316,7 +316,7 @@ export class ToolRegistry {
   constructor(
     private readonly metadata: MetadataService,
     private readonly queryBuilder: QueryBuilder,
-    private readonly client: D365Client,
+    private readonly client: ErpReadClient,
     private readonly analytics: AnalyticsEngine,
     private readonly config: AppConfig,
     private readonly logger: Logger,

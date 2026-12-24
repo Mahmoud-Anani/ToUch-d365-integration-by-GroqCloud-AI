@@ -296,7 +296,7 @@
   async function api(url, options = {}) {
     const res = await fetch(url, {
       credentials: 'same-origin',
-      headers: options.body ? { 'Content-Type': 'application/json' } : {},
+      headers: { 'X-Data-Source': localStorage.getItem('d365.dataSource') === 'staging' ? 'staging' : 'live', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) },
       ...options,
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
     });

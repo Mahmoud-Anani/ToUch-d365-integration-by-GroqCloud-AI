@@ -2656,6 +2656,52 @@ html[data-theme="dark"] .dashboard-cta {
   margin-top: 18px;
 }
 
+.source-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.25rem;
+  color: var(--muted, #64748b);
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.source-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.source-switch-track {
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 150ms ease;
+}
+
+.source-switch-track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: white;
+  content: '';
+  transition: transform 150ms ease;
+}
+
+.source-switch input:checked + .source-switch-track { background: var(--accent, #15803d); }
+.source-switch input:checked + .source-switch-track::after { transform: translateX(1.1rem); }
+.source-switch input:focus-visible + .source-switch-track { outline: 3px solid var(--focus, #60a5fa); outline-offset: 2px; }
+.source-switch input:disabled ~ span { opacity: 0.55; }
+.data-source-status { color: var(--muted, #64748b); font-size: 0.75rem; }
+
 .dashboard-updated {
   color: var(--muted);
   font-size: 11px;

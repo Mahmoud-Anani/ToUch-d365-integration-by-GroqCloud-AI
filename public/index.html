@@ -386,6 +386,14 @@
                   map, presented in one bilingual workspace.
                 </p>
                 <div class="dashboard-meta">
+                  <label class="source-switch" for="data-source-toggle">
+                    <span data-i18n="data_source_label">Data source</span>
+                    <span class="source-switch-live" data-i18n="data_source_live">Live system</span>
+                    <input id="data-source-toggle" type="checkbox" role="switch" aria-label="Use staging snapshot" data-i18n-aria="data_source_switch_aria" disabled />
+                    <span class="source-switch-track" aria-hidden="true"></span>
+                    <span data-i18n="data_source_staging">Staging snapshot</span>
+                  </label>
+                  <span class="data-source-status" id="data-source-status" role="status" aria-live="polite"></span>
                   <span class="read-only-badge">
                     <span aria-hidden="true"></span>
                     <span data-i18n="read_only_badge">READ ONLY</span>

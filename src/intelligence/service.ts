@@ -1,7 +1,8 @@
 import type { AppConfig } from '../config';
 import type { UserRole } from '../auth/users';
-import type { D365Client } from '../d365/client';
+import type { ErpReadClient } from '../d365/client';
 import type { Logger } from '../logger';
+import { activeDataSourceMode } from '../data-source/router';
 import type { MetadataService } from '../metadata/service';
 import type { QueryBuilder } from '../query/builder';
 import { ValidationError } from '../errors';
@@ -39,7 +40,7 @@ import {
 } from './reporting';
 
 export interface IntelligenceOptions {
-  client: D365Client;
+  client: ErpReadClient;
   metadata: MetadataService;
   queryBuilder: QueryBuilder;
   config: AppConfig;
@@ -73,7 +74,7 @@ interface Foundation {
 export class IntelligenceService {
   readonly erp: ErpDatasetService;
   readonly history: OptimizationHistory;
-  private foundationCache: Foundation | null = null;
+  private readonly foundationCache = new Map<string, Foundation>();
   private readonly cacheTtlMs: number;
 
   constructor(private readonly options: IntelligenceOptions) {
@@ -94,12 +95,14 @@ export class IntelligenceService {
 
   invalidate(): void {
     this.erp.invalidate();
-    this.foundationCache = null;
+    this.foundationCache.clear();
   }
 
   private async getFoundation(force = false): Promise<Foundation> {
-    if (!force && this.foundationCache && Date.now() - Date.parse(this.foundationCache.generatedAt) < this.cacheTtlMs) {
-      return this.foundationCache;
+    const mode = activeDataSourceMode() ?? 'live';
+    const cached = this.foundationCache.get(mode);
+    if (!force && cached && Date.now() - Date.parse(cached.generatedAt) < this.cacheTtlMs) {
+      return cached;
     }
     const dataset = await this.erp.readMany(
       MANUFACTURING_READ_SPECS.map((s) => ({ ...s })),
@@ -117,12 +120,13 @@ export class IntelligenceService {
     const predictive = buildPredictiveIntelligence(dataset, facts, inventory);
     const leakage = detectManufacturingLeakage(dataset, facts, inventory, financial.productMargins);
     const crossDepartment = buildCrossDepartmentIntelligence(facts, inventory, procurement, workforce, financial, leakage);
-    this.foundationCache = {
+    const foundation: Foundation = {
       dataset, facts, kpis, feed, freshness,
       inventory, schedule, procurement, workforce, financial, predictive, leakage, crossDepartment,
       generatedAt: new Date().toISOString(),
     };
-    return this.foundationCache;
+    this.foundationCache.set(mode, foundation);
+    return foundation;
   }
 
   async executive(force = false) {

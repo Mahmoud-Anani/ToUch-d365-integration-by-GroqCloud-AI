@@ -1,8 +1,12 @@
+import { readdirSync } from 'node:fs';
 import type { AppConfig } from './config';
 import { ConfigurationError } from './errors';
 import { createLogger, type Logger } from './logger';
 import { TokenProvider, type FetchLike, type TokenSource } from './d365/auth';
 import { D365Client } from './d365/client';
+import { StagingStore } from './data-source/staging-store';
+import { StagingClient } from './data-source/staging-client';
+import { DataSourceRouter } from './data-source/router';
 import { MetadataService } from './metadata/service';
 import { QueryBuilder } from './query/builder';
 import { AnalyticsEngine } from './analytics/analytics';
@@ -34,6 +38,7 @@ export interface AppServices {
   logger: Logger;
   metadata: MetadataService;
   client: D365Client;
+  dataSource: DataSourceRouter;
   queryBuilder: QueryBuilder;
   analytics: AnalyticsEngine;
   tools: ToolRegistry;
@@ -113,6 +118,20 @@ function createTokenSource(config: AppConfig, logger: Logger, fetchImpl?: FetchL
   };
 }
 
+function createStagingStore(config: AppConfig, logger: Logger): StagingStore | undefined {
+  try {
+    const files = readdirSync(config.dataSource.stagingDir);
+    if (!files.some((name) => name.toLowerCase().endsWith('.json'))) return undefined;
+    return new StagingStore({
+      dir: config.dataSource.stagingDir,
+      cacheFile: config.dataSource.stagingCacheFile,
+      logger,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): AppServices {
   const logger = options.logger ?? createLogger(config.logLevel, config.auditLogFile);
   const users = UserStore.load(config.auth.usersFile);
@@ -134,29 +153,40 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     logger,
   });
 
-  const metadata = new MetadataService(client, {
+  const stagingStore = createStagingStore(config, logger);
+  const staging = stagingStore
+    ? new StagingClient(stagingStore, { baseUrl: `staging://${config.dataSource.stagingDir}` })
+    : undefined;
+  const dataSource = new DataSourceRouter(client, staging, {
+    defaultMode: config.dataSource.mode,
+    d365Configured,
+    logger,
+  });
+
+  const metadata = new MetadataService(dataSource, {
     cacheTtlMs: config.metadata.cacheTtlMs,
     cacheDir: config.metadata.cacheDir,
     maxBytes: config.metadata.maxBytes,
     baseUrl: config.d365.baseUrl,
     logger,
+    defaultMode: config.dataSource.mode,
     ...(options.initialCatalog ? { initialCatalog: options.initialCatalog } : {}),
   });
 
   const queryBuilder = new QueryBuilder(metadata, config);
-  const analytics = new AnalyticsEngine(client, metadata, queryBuilder, config);
-  const tools = new ToolRegistry(metadata, queryBuilder, client, analytics, config, logger);
+  const analytics = new AnalyticsEngine(dataSource, metadata, queryBuilder, config);
+  const tools = new ToolRegistry(metadata, queryBuilder, dataSource, analytics, config, logger);
   const dashboard = new DashboardService({
     analytics,
     queryBuilder,
-    client,
+    client: dataSource,
     metadata,
     logger,
     searchMaxRows: config.d365.analyticsMaxRows,
     searchPageSize: config.d365.pageSize,
   });
   const financialLeakage = new FinancialLeakageService({
-    client,
+    client: dataSource,
     metadata,
     queryBuilder,
     config,
@@ -164,12 +194,17 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     thresholds: config.financialLeakage,
   });
   const intelligence = new IntelligenceService({
-    client,
+    client: dataSource,
     metadata,
     queryBuilder,
     config,
     logger,
     ...(options.intelligenceHistoryFilePath ? { historyFilePath: options.intelligenceHistoryFilePath } : {}),
+  });
+
+  dataSource.onModeChange(() => {
+    dashboard.invalidate();
+    intelligence.invalidate();
   });
 
   const activeModelEntry =
@@ -246,6 +281,7 @@ export function createRuntime(config: AppConfig, options: RuntimeOptions = {}): 
     logger,
     metadata,
     client,
+    dataSource,
     queryBuilder,
     analytics,
     tools,

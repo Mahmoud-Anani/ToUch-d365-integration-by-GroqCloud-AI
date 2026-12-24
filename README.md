@@ -401,6 +401,9 @@ Rate limiters are in-process and single-instance. Responses include `X-RateLimit
 | Variable                  | Default             | Description                                                                                                                                              |
 | ------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `D365_BASE_URL`           | unset               | Environment root, for example `https://<environment>.operations.dynamics.com`. `/data` is appended internally. `D365_URL` is accepted as a legacy alias. |
+| `DATA_SOURCE`             | `live`              | Default read-only data source: `live` for D365 or `staging` for JSON entity files. Signed-in users can change it from the dashboard. |
+| `STAGING_DATA_DIR`        | `staging`            | Directory containing JSON entity exports used by staging mode. |
+| `STAGING_CACHE_FILE`      | `data/staging-index.sqlite` | Local SQLite index for staging exports. The JSON source files remain unchanged. |
 | `D365_TENANT_ID`          | unset               | Entra ID tenant; used to derive the token endpoint.                                                                                                      |
 | `D365_TOKEN_URL`          | derived             | OAuth v2 token endpoint. Leave empty to derive from the tenant.                                                                                          |
 | `D365_CLIENT_ID`          | unset               | Entra ID application/client ID.                                                                                                                          |
